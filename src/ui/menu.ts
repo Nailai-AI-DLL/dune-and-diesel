@@ -2,7 +2,7 @@ import { QUALITY, type Quality, type Settings } from '../config/settings';
 import type { Tuning } from '../config/tunables';
 import { lang, LANGS, onLang, setLang, t, TITLE, type Key } from '../i18n';
 import type { PadSnapshot } from '../input/mapping';
-import { VEHICLES, type VehicleName } from '../sim/collide';
+import { hasArm, VEHICLES, type VehicleName } from '../sim/collide';
 import { LAYOUT } from './hints';
 
 export type Screen = 'home' | 'select' | 'settings' | 'how' | 'fresh' | 'pause' | 'photo';
@@ -140,11 +140,12 @@ export class Menu {
     if (simple) {
       show('WASD', LAYOUT.dozer.left);
       if (v !== 'truck') add(t('hand.lmb'), t(`work.${v}`));
-      if (v !== 'dozer' && v !== 'roller' && v !== 'tanker') add(t('hand.rmb'), t(`dump.${v}`));
+      if (v !== 'dozer' && v !== 'roller' && v !== 'tanker' && v !== 'breaker') add(t('hand.rmb'), t(`dump.${v}`));
     } else {
       show('WASD', left); show('IJKL', right);
+      if (v === 'breaker') add(t('hand.space'), t('work.breaker'));
     }
-    const tip = node('p', 'tip'); tip.innerHTML = t(simple ? `easy.${v}` : `tip.${v}`) + (!simple && v === 'excavator' ? `<br>${t('tip.shift')}` : '');
+    const tip = node('p', 'tip'); tip.innerHTML = t(simple ? `easy.${v}` : `tip.${v}`) + (!simple && hasArm(v) ? `<br>${t('tip.shift')}` : '');
     for (const k of ['how.site', 'how.dump', 'how.stuck'] as const) notes.append(node('li', '', t(k)));
     const back = this.backButton(); back.dataset.first = '';
     return [node('h2', '', t('menu.how')), this.machines(), this.controls(), keys, tip, notes, back];

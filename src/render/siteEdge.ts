@@ -19,7 +19,7 @@ export function siteEdge(half: number) {
   shape.holes.push(new THREE.Path(square(half)));
   const g = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2), n = g.attributes.position.count;
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
-  g.setAttribute('ground', new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+  g.setAttribute('ground', new THREE.BufferAttribute(new Float32Array(n * 4), 4));
   const strip = new THREE.Mesh(g, groundMaterial());
   strip.receiveShadow = true;
   group.add(strip);

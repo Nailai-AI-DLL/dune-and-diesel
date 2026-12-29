@@ -69,6 +69,28 @@ export function detailTextures() {
   return (cache = { sand: pack(flat, specks, size, 0.32), clods: pack(rough, lumps, size, 0.2) });
 }
 
+let blocks: THREE.DataTexture | null = null;
+/** 岩石表面:一塊塊帶稜角、略微傾斜的石面,之間有裂縫。透明度為每塊的深淺。 */
+export function rockTexture() {
+  if (blocks) return blocks;
+  const size = 512, cells = 5, random = seeded(53), h = new Float32Array(size * size), tone = new Float32Array(size * size);
+  const seeds = Array.from({ length: cells * cells }, () => ({ x: 0.1 + random() * 0.8, y: 0.1 + random() * 0.8, up: random() * 9, sx: (random() - 0.5) * 0.34, sy: (random() - 0.5) * 0.34, tone: random() }));
+  const grain = [8, 21, 48, 110, 230].map((n) => layer(size, n, random)), warp = [layer(size, 13, random), layer(size, 13, random)], jag = [layer(size, 40, random), layer(size, 40, random)], open = layer(size, 6, random), step = size / cells;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x, u = x / step + (warp[0][i] - 0.5) * 0.5 + (jag[0][i] - 0.5) * 0.16, v = y / step + (warp[1][i] - 0.5) * 0.5 + (jag[1][i] - 0.5) * 0.16, cx = Math.floor(u), cy = Math.floor(v);
+    let best = 9, next = 9, at = seeds[0], dx = 0, dy = 0;
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) {
+      const s = seeds[((cy + b + cells) % cells) * cells + ((cx + a + cells) % cells)], px = u - (cx + a + s.x), py = v - (cy + b + s.y), d = Math.hypot(px, py);
+      if (d < best) { next = best; best = d; at = s; dx = px; dy = py; } else if (d < next) next = d;
+    }
+    // 裂縫時寬時窄,有些地方完全閉合
+    const wide = Math.max(0, open[i] - 0.38) * 0.2, crack = wide > 0 ? Math.max(0, 1 - (next - best) / wide) * Math.min(1, wide * 22) : 0;
+    h[i] = at.up + (dx * at.sx + dy * at.sy) * step - crack * 6 + grain[0][i] * 13 + grain[1][i] * 9 + grain[2][i] * 5.5 + grain[3][i] * 3.2 + grain[4][i] * 1.7;
+    tone[i] = Math.max(0, at.tone * (1 - crack));
+  }
+  return (blocks = pack(h, tone, size, 0.24));
+}
+
 let streaks: THREE.DataTexture | null = null;
 /** 平滑、可重複的雜訊,供貼地流沙使用;0–1 平均分布 */
 export function streakTexture() {

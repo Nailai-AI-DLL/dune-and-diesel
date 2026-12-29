@@ -30,7 +30,7 @@ describe('固定地圖', () => {
   it('起步區、卸土區與兩者間的通道平坦,邊緣與外圍齊平', () => {
     const { zone } = site;
     for (let k = 0; k <= 40; k++) expect(t.heightAt((zone.x * k) / 40, (zone.z * k) / 40)).toBeCloseTo(0, 6);
-    for (const v of VEHICLES) expect(t.heightAt(site[v].x, site[v].z)).toBeCloseTo(0, 6);
+    for (const v of VEHICLES) expect(Math.abs(t.heightAt(site[v].x, site[v].z))).toBeLessThan(v === 'breaker' ? 0.05 : 5e-7); // 破碎錘停在通往露頭的緩坡起點
     for (let k = -63.9; k < 64; k += 4) for (const [x, z] of [[k, 63.9], [k, -63.9], [63.9, k], [-63.9, k]]) expect(Math.abs(t.heightAt(x, z))).toBeLessThan(0.05);
   });
   it('四台機具開場互不接觸,直走也不會馬上撞到別台', () => {
@@ -169,14 +169,14 @@ describe('全部機具一起', () => {
     const s = new Site(params, 0.25, desertLand), r = rng(seed), before = s.totalVolume(), pick = () => Math.round(r() * 2.4 - 1.2);
     for (let k = 0; k < 90; k++) {
       const e = { boom: pick(), stick: pick(), bucket: pick(), swing: pick(), drive: r() < 0.3 ? pick() : 0, turn: 0 };
-      const t = { drive: pick(), steer: pick(), bed: pick() }, d = { drive: pick(), turn: pick(), blade: pick() }, l = { drive: pick(), steer: pick(), arm: pick(), tilt: pick() }, o = { drive: pick(), steer: pick(), shake: pick() }, g = { drive: pick(), steer: pick(), blade: pick(), angle: pick() }, w = { drive: pick(), steer: pick(), spray: pick() };
-      for (let i = 0; i < 20; i++) s.step(e, dt, t, d, l, o, g, w);
+      const t = { drive: pick(), steer: pick(), bed: pick() }, d = { drive: pick(), turn: pick(), blade: pick() }, l = { drive: pick(), steer: pick(), arm: pick(), tilt: pick() }, o = { drive: pick(), steer: pick(), shake: pick() }, g = { drive: pick(), steer: pick(), blade: pick(), angle: pick() }, w = { drive: pick(), steer: pick(), spray: pick() }, b = { boom: pick(), stick: pick(), bucket: pick(), swing: pick(), drive: r() < 0.5 ? pick() : 0, turn: 0, hit: r() < 0.5 ? 1 : 0 };
+      for (let i = 0; i < 20; i++) s.step(e, dt, t, d, l, o, g, w, b);
       for (const v of VEHICLES) expect(Math.max(...fleetContacts(v, s, params)), v).toBeLessThan(0.05);
     }
     expect(Math.abs(s.totalVolume() - before)).toBeLessThan(1e-6);
     for (const v of VEHICLES) { expect(Number.isFinite(s[v].y)).toBe(true); expect(Math.max(Math.abs(s[v].x), Math.abs(s[v].z))).toBeLessThanOrEqual(params.world.size / 2); }
   });
-  it.each(['dozer', 'loader', 'roller', 'grader', 'tanker'] as const)('%s 困在坑裡時能拉回平地', (name) => {
+  it.each(['dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker'] as const)('%s 困在坑裡時能拉回平地', (name) => {
     const s = new Site(params, 0.25, desertLand), t = s.terrain, v = s[name];
     for (let x = -5; x <= 5; x += 0.25) for (let z = -5; z <= 5; z += 0.25) t.cut(v.x + x, v.z + z, -3, Infinity);
     for (let i = 0; i < t.loose.length; i++) if (t.hard[i] < -0.5) t.loose[i] = 0;

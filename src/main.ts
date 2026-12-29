@@ -12,9 +12,11 @@ import { Wind } from './feel/wind';
 import { isLang, lang, onLang, setLang, t as say, TITLE, type Key } from './i18n';
 import { Devices } from './input/devices';
 import { DumpLatch, findAim, MouseArm, simpleDozer, simpleGrader, simpleLoader, simpleRoller, simpleTanker, simpleTruck } from './input/simple';
-import { dozerCommand, excavatorCommand, graderCommand, HoldTimer, loaderCommand, PAD, rollerCommand, tankerCommand, truckCommand } from './input/mapping';
+import { HammerArm } from './input/simpleBreaker';
+import { breakerCommand, dozerCommand, excavatorCommand, graderCommand, HoldTimer, loaderCommand, PAD, rollerCommand, tankerCommand, truckCommand } from './input/mapping';
 import { restingBed } from './render/cabMotion';
 import { grime } from './render/cabGlass';
+import { BreakerModel } from './render/breakerModel';
 import { CameraRig, type CameraTarget } from './render/cameraRig';
 import { DozerModel } from './render/dozerModel';
 import { ExcavatorModel } from './render/excavatorModel';
@@ -32,8 +34,8 @@ import { TruckModel } from './render/truckModel';
 import { zoneMarkers } from './render/zoneMarkers';
 import { AutoSave, openSave } from './save/autosave';
 import { browserStore, claimSaving, within, type SiteStore } from './save/siteStore';
-import { VEHICLES, type Fleet, type VehicleName } from './sim/collide';
-import { idleCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand } from './sim/command';
+import { hasArm, VEHICLES, type Fleet, type VehicleName } from './sim/collide';
+import { idleBreakerCommand, idleCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand } from './sim/command';
 import { desertLand } from './sim/land';
 import { sprayCenter } from './sim/tanker';
 import { Site } from './sim/site';
@@ -102,9 +104,9 @@ async function start() {
   const marks = new MarkMap(renderer, params.world.size), tracks = new TrackLayer(params);
   const models = {
     excavator: new ExcavatorModel(params.excavator, params.dig), truck: new TruckModel(params.truck),
-    dozer: new DozerModel(params.dozer), loader: new LoaderModel(params.loader), roller: new RollerModel(params.roller), grader: new GraderModel(params.grader), tanker: new TankerModel(params.tanker),
+    dozer: new DozerModel(params.dozer), loader: new LoaderModel(params.loader), roller: new RollerModel(params.roller), grader: new GraderModel(params.grader), tanker: new TankerModel(params.tanker), breaker: new BreakerModel(params.breaker, params.dig),
   };
-  const pose = (f: Fleet) => { models.excavator.update(f.excavator); models.truck.update(f.truck); models.dozer.update(f.dozer); models.loader.update(f.loader); models.roller.update(f.roller); models.grader.update(f.grader); models.tanker.update(f.tanker); };
+  const pose = (f: Fleet) => { models.excavator.update(f.excavator); models.truck.update(f.truck); models.dozer.update(f.dozer); models.loader.update(f.loader); models.roller.update(f.roller); models.grader.update(f.grader); models.tanker.update(f.tanker); models.breaker.update(f.breaker); };
   const ground = new TerrainMesh(site.terrain, groundMaterial({ texture: marks.target.texture, world: params.world.size, texels: marks.target.width }), site.zone), clods = new ClodMesh((x, z) => site.terrain.heightAt(x, z));
   const particles = new Particles((x, z) => site.terrain.heightAt(x, z)), effects = new ParticleMesh(particles);
   const wind = new Wind();
@@ -118,14 +120,14 @@ async function start() {
   addEventListener('resize', resize);
   resize();
 
-  const snapshot = (): Fleet => ({ excavator: { ...site.excavator }, truck: { ...site.truck }, dozer: { ...site.dozer }, loader: { ...site.loader }, roller: { ...site.roller }, grader: { ...site.grader }, tanker: { ...site.tanker } });
+  const snapshot = (): Fleet => ({ excavator: { ...site.excavator }, truck: { ...site.truck }, dozer: { ...site.dozer }, loader: { ...site.loader }, roller: { ...site.roller }, grader: { ...site.grader }, tanker: { ...site.tanker }, breaker: { ...site.breaker } });
   let prev = snapshot();
   const setInterior = () => { for (const v of VEHICLES) models[v].setInterior(rig.mode === 'cab' && active === v && !cinematic()); };
   const drive = (name: VehicleName) => {
     if (name === active) return;
     active = name;
     devices.letGo();
-    arm.reset(); latch.reset();
+    arm.reset(); hammerArm.reset(); latch.reset();
     rig.jump();
     setInterior();
     outside();
@@ -162,18 +164,18 @@ async function start() {
   }
   const hold = new HoldTimer(params.recover.hold);
   const step = 1 / params.sim.hz;
-  let last = 0, acc = 0, stuck = 0, simple = false;
+  let last = 0, acc = 0, stuck = 0, /** 敲不到或挖不動已持續幾秒;負值為剛提示過 */ idle = 0, simple = false;
   let menu: Menu | null = null;
   /** 首頁與選機具時由展示鏡頭拍攝 */ const cinematic = () => menu?.screen !== null && menu?.screen !== undefined && (atHome || menu.screen === 'select');
   /** 在首頁(含從首頁打開的設定等);否則為遊戲中或暫停 */ let atHome = false;
   /** 滑鼠模式下平地機往哪一側排土,1 為左;接續時沿用存檔裡刀的方向 */ let cast = site.grader.angle < 0 ? -1 : 1;
-  const latch = new DumpLatch(), arm = new MouseArm(), aimRay = new THREE.Raycaster();
+  const latch = new DumpLatch(), arm = new MouseArm(), hammerArm = new HammerArm(), aimRay = new THREE.Raycaster();
   /** 滑鼠模式的瞄準圈:白色為地面,黃色為卡車 */
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false }));
   ring.renderOrder = 6;
   scene.add(ring);
-  /** 滑鼠模式開挖土機時,鏡頭不隨車身迴轉,否則游標指的地方會一直跑 */
-  const outside = () => { if (simple && active === 'excavator' && rig.mode === 'cab') { rig.toggle(); setInterior(); } };
+  /** 滑鼠模式開挖土機與破碎錘時,鏡頭不隨車身迴轉,否則游標指的地方會一直跑 */
+  const outside = () => { if (simple && hasArm(active) && rig.mode === 'cab') { rig.toggle(); setInterior(); } };
   const ready = performance.now();
   const bench = Bench.fromUrl(() => ({ cell, size: params.world.size, startupMs: Math.round(ready - begun), geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, backend: 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL2' }));
 
@@ -196,6 +198,7 @@ async function start() {
     if (Math.abs(l.vel.drive) > 1) puff(...behind(l, params.loader.rearAxle), Math.abs(l.vel.drive) * 2.2 * amount, 1.4, 0.33);
     if (feel.now.dozerSpeed > 0.3) puff(...behind(d, -1.2), feel.now.dozerSpeed * 3 * amount, 1.5, 0.22, 0.3);
     if (feel.now.tracks > 0.2) puff(...behind(e, 0), feel.now.tracks * 5 * amount, 1.5, 0.22, 0.3);
+    if (feel.now.breakerSpeed > 0.2) puff(...behind(site.breaker, 0), feel.now.breakerSpeed * 5 * amount, 1.5, 0.22, 0.3);
     if (feel.now.rollerSpeed > 0.5) puff(...behind(site.roller, params.roller.rearAxle), feel.now.rollerSpeed * 1.6 * amount, 1.3, 0.22, 0.3);
     if (feel.now.graderSpeed > 1) puff(...behind(site.grader, params.grader.rearAxle), feel.now.graderSpeed * 2 * amount, 1.4, 0.3);
     if (feel.now.tankerSpeed > 1) puff(...behind(w, params.tanker.rearAxle), feel.now.tankerSpeed * 2.2 * amount, 1.5, 0.36);
@@ -218,9 +221,9 @@ async function start() {
   pose(site);
   effects.warm(); clods.warm();
   follow(site[active].x, site[active].y, site[active].z);
-  rig.update({ ...site[active], facing: site[active].heading + (active === 'excavator' ? site.excavator.swing : 0), ahead: 2.5, up: 1.8 }, models[active].eye, devices.takeCamera(), 0);
+  rig.update({ ...site[active], facing: site[active].heading + (hasArm(active) ? site[active].swing : 0), ahead: 2.5, up: 1.8 }, models[active].eye, devices.takeCamera(), 0);
   // 接續的機具可能在坑裡,先讓鏡頭移到看得見的位置
-  if (greeting) for (let i = 0; i < 40; i++) rig.update({ ...site[active], facing: site[active].heading + (active === 'excavator' ? site.excavator.swing : 0), ahead: 2.5, up: 1.8 }, models[active].eye, devices.takeCamera(), 0.1);
+  if (greeting) for (let i = 0; i < 40; i++) rig.update({ ...site[active], facing: site[active].heading + (hasArm(active) ? site[active].swing : 0), ahead: 2.5, up: 1.8 }, models[active].eye, devices.takeCamera(), 0.1);
   marks.update([], tracks.update(site), cell);
   updateScene(rig.camera, 0);
   // 斗內的土、升起的油壓缸平時隱藏,畫面外的機具也不會畫;這一次全部畫出來
@@ -233,7 +236,7 @@ async function start() {
   await new Promise(requestAnimationFrame);
   last = performance.now();
 
-  const setSimple = (on: boolean) => { simple = on; devices.letGo(); arm.reset(); latch.reset(); outside(); };
+  const setSimple = (on: boolean) => { simple = on; devices.letGo(); arm.reset(); hammerArm.reset(); latch.reset(); outside(); };
   setSimple(prefs.now.simple && !bench);
   sound.muted = prefs.now.muted;
   // 靜音時調音量,就是想聽到聲音;設定頁與調參面板都適用
@@ -266,7 +269,7 @@ async function start() {
       canvas.focus({ preventScroll: true });
     },
     // 暫停只是凍結,自動挖土與升斗會接著做;離開才取消
-    home() { atHome = true; arm.reset(); latch.reset(); panel.hide(); menu!.open('home'); if (autosave) void autosave.flush(); },
+    home() { atHome = true; arm.reset(); hammerArm.reset(); latch.reset(); panel.hide(); menu!.open('home'); if (autosave) void autosave.flush(); },
     fresh, savePhoto() { photo = true; },
   });
   let wasPlaying = true, wasCinematic = false;
@@ -300,7 +303,7 @@ async function start() {
     /** 滑鼠模式這一幀按下的動作,等瞄準位置更新後再處理 */ let press: 'dig' | 'dump' | null = null;
     for (const a of playing ? devices.takeActions() : (devices.takeActions(), [])) {
       if (a === 'toggleView') {
-        if (simple && active === 'excavator') hints.say(say('say.outsideOnly'));
+        if (simple && hasArm(active)) hints.say(say('say.outsideOnly'));
         else { rig.toggle(); setInterior(); }
       } else if (a === 'toggleSimple') {
         setSimple(!simple); prefs.set({ simple });
@@ -317,7 +320,7 @@ async function start() {
     const click = devices.takeClick();
     if (click && playing && !simple) pick(click);
     if (hold.update(playing && (devices.keys.has('KeyR') || !!devices.pad?.buttons[PAD.MENU]), dt)) {
-      arm.reset(); latch.reset();
+      arm.reset(); hammerArm.reset(); latch.reset();
       hints.say(say(site.recover(active) ? 'say.recovered' : 'say.noFlat'));
       prev = snapshot();
       rig.jump();
@@ -327,16 +330,16 @@ async function start() {
     // 不是用滑鼠開平地機時跟著刀的實際方向,切換操作方式才不會自己換邊
     if (!simple || active !== 'grader') cast = site.grader.angle < 0 ? -1 : 1;
     else if (press === 'dump') cast = -cast;
-    const buttons = { work: devices.work, dump: devices.keys.has('Space') || latch.active(active === 'truck' || active === 'loader' ? site[active].load : 0) }, mouse = playing && simple && active === 'excavator';
+    const buttons = { work: devices.work, dump: devices.keys.has('Space') || latch.active(active === 'truck' || active === 'loader' ? site[active].load : 0) }, mouse = playing && simple && active === 'excavator', mouseHammer = playing && simple && active === 'breaker';
     const aimAt = (at: { x: number; y: number } | null) => {
       if (!at) return null;
       aimRay.setFromCamera(new THREE.Vector2(at.x, at.y), rig.camera);
       return findAim(site, aimRay.ray.origin, aimRay.ray.direction);
     };
-    const aim = mouse ? aimAt(devices.pointer) : null;
+    const aim = mouse || mouseHammer ? aimAt(devices.pointer) : null;
     if (mouse && press === 'dig') {
       const why = arm.dig(site, aimAt(devices.pressedAt));
-      if (why) hints.say(say(why === 'full' ? 'say.full' : 'say.blocked'));
+      if (why) hints.say(say(({ full: 'say.full', blocked: 'say.blocked', rock: 'say.rock' } as const)[why]));
     }
     if (mouse && press === 'dump' && arm.dump(site, aimAt(devices.pressedAt)) === 'far') hints.say(say('say.far'));
     if (mouse && arm.takeFailure()) hints.say(say('say.sticky'));
@@ -349,16 +352,27 @@ async function start() {
     const graderCmd = active === 'grader' && !atHome ? (simple ? simpleGrader(site, devices.keys, buttons, cast) : graderCommand(...input)) : { ...idleGraderCommand(), brake: true };
     // 沒人開或回到首頁時停止灑水
     const tankerCmd = active === 'tanker' && !atHome ? (simple ? simpleTanker(devices.keys, buttons) : tankerCommand(...input)) : { ...idleTankerCommand(), brake: true, spray: -1 };
+    // 沒人開或回到首頁時停止敲擊
+    const breakerCmd = active === 'breaker' && !atHome && !simple ? breakerCommand(...input) : idleBreakerCommand();
     let stepped = 0;
     for (acc += dt; acc >= step; acc -= step) {
       stepped += step;
       prev = snapshot();
       if (mouse) Object.assign(cmd, arm.command(site, aim, devices.keys, step));
-      site.step(bench ? bench.pilot.command(site, step) : cmd, step, truckCmd, bench ? bench.dozer(step) : dozerCmd, loaderCmd, rollerCmd, graderCmd, tankerCmd);
+      if (mouseHammer) Object.assign(breakerCmd, hammerArm.command(site, aim, devices.work, devices.keys));
+      site.step(bench ? bench.pilot.command(site, step) : cmd, step, truckCmd, bench ? bench.dozer(step) : dozerCmd, loaderCmd, rollerCmd, graderCmd, tankerCmd, breakerCmd);
     }
     if (touched) autosave?.update(dt);
-    // 太陡而停下時說明原因,不然像故障
-    if (active !== 'excavator') {
+    // 敲不到或挖不動時說明原因,不然像故障
+    if (active === 'breaker') {
+      idle = breakerCmd.hit > 0.5 && !site.breaker.touching ? idle + dt : Math.min(0, idle + dt);
+      if (idle > 1.2) { hints.say(say('say.noTouch')); idle = -6; }
+    } else if (active === 'excavator') {
+      idle = site.scraping ? idle + dt : Math.min(0, idle + dt);
+      if (idle > 0.6) { hints.say(say('say.rock')); idle = -12; }
+    }
+    // 太陡而停下時說明原因
+    if (!hasArm(active)) {
       const m = site[active], gas = { truck: truckCmd, dozer: dozerCmd, loader: loaderCmd, roller: rollerCmd, grader: graderCmd, tanker: tankerCmd }[active].drive;
       stuck = m.steep && Math.abs(gas) > 0.5 && Math.abs(m.vel.drive) < 0.15 && (!('ease' in m) || m.ease > 0.5) ? stuck + dt : 0;
       if (stuck > 0.7) { hints.say(say('say.steep')); stuck = -4; }
@@ -366,7 +380,7 @@ async function start() {
     const simulated = performance.now();
     const t = acc / step, view: Fleet = {
       excavator: interpolate(prev.excavator, site.excavator, t), truck: interpolate(prev.truck, site.truck, t),
-      dozer: interpolate(prev.dozer, site.dozer, t), loader: interpolate(prev.loader, site.loader, t), roller: interpolate(prev.roller, site.roller, t), grader: interpolate(prev.grader, site.grader, t), tanker: interpolate(prev.tanker, site.tanker, t),
+      dozer: interpolate(prev.dozer, site.dozer, t), loader: interpolate(prev.loader, site.loader, t), roller: interpolate(prev.roller, site.roller, t), grader: interpolate(prev.grader, site.grader, t), tanker: interpolate(prev.tanker, site.tanker, t), breaker: interpolate(prev.breaker, site.breaker, t),
     };
     models.roller.clock += stepped; models.tanker.clock += stepped;
     drying.value = site.terrain.dried;
@@ -386,6 +400,7 @@ async function start() {
       else if (active === 'roller') models.roller.interior.update(rollerCmd, view.roller, { load: n.rollerThrottle, hydraulics: 0, tremor }, dt);
       else if (active === 'grader') models.grader.interior.update(graderCmd, view.grader, { load: n.graderThrottle, hydraulics: n.tool, tremor }, dt);
       else if (active === 'tanker') models.tanker.interior.update(tankerCmd, view.tanker, { load: n.tankerThrottle, hydraulics: 0, tremor }, dt);
+      else if (active === 'breaker') models.breaker.interior.update(breakerCmd, view.breaker, { load: n.breakerLoad, hydraulics: n.hydraulics, tremor }, dt);
       else models.loader.interior.update(loaderCmd, view.loader, { load: n.loaderThrottle, hydraulics: n.tool, tremor }, dt);
     }
     grime.value = params.feel.glass;
@@ -399,33 +414,34 @@ async function start() {
     const me = view[active];
     // 展示鏡頭拍的可能是還沒換過去的那一台
     const target: CameraTarget = {
-      x: me.x, y: me.y, z: me.z, up: 1.8, ahead: { excavator: 2.5, truck: 0, dozer: 1.5, loader: 1.5, roller: 0.6, grader: 0, tanker: 0 }[active],
-      facing: me.heading + (active === 'excavator' && !simple ? view.excavator.swing : 0),
+      x: me.x, y: me.y, z: me.z, up: 1.8, ahead: { excavator: 2.5, truck: 0, dozer: 1.5, loader: 1.5, roller: 0.6, grader: 0, tanker: 0, breaker: 2.5 }[active],
+      facing: me.heading + (hasArm(active) && !simple ? view[active].swing : 0),
     };
     const shown = menu?.screen === 'select' ? menu.looking : active, star = view[shown], show = cinematic();
     if (show) follow(star.x, star.y, star.z); else follow(target.x, target.y, target.z);
-    ring.visible = mouse && !!arm.spot;
-    if (arm.spot) { ring.position.set(arm.spot.x, arm.spot.y + 0.05, arm.spot.z); ring.material.color.set(arm.spot.truck ? 0xf2bd4b : 0xffffff); }
+    const mark = mouse ? arm.spot : mouseHammer ? hammerArm.spot : null;
+    ring.visible = !!mark;
+    if (mark) { ring.position.set(mark.x, mark.y + 0.05, mark.z); ring.material.color.set(mark.truck ? 0xf2bd4b : 0xffffff); }
     const input2 = devices.takeCamera();
-    if (show) shot.update(rig.camera, star, real, menu?.screen === 'select', shown === 'excavator');
+    if (show) shot.update(rig.camera, star, real, menu?.screen === 'select', hasArm(shown));
     else { rig.update(target, models[active].eye, playing || menu?.screen === 'photo' ? input2 : STILL, real, frozen ? 0 : feel.now.shake * params.feel.shake); shot.blend(rig.camera, real, rig.mode === 'cab'); }
     updateScene(rig.camera, dt);
     sound.duck = playing ? 1 : atHome ? 0.35 : 0;
     effects.update(rig.camera);
     sound.update(feel.now, params.audio, {
-      digger: place(view.excavator), truck: place(view.truck), dozer: place(view.dozer), loader: place(view.loader), roller: place(view.roller), grader: place(view.grader), tanker: place(view.tanker), active: place(me), cut: place(feel.spots.cut),
+      digger: place(view.excavator), truck: place(view.truck), dozer: place(view.dozer), loader: place(view.loader), roller: place(view.roller), grader: place(view.grader), tanker: place(view.tanker), breaker: place(view.breaker), active: place(me), cut: place(feel.spots.cut),
       land: place(feel.spots.land), slide: place(feel.spots.slide),
     }, rig.mode === 'cab', dt);
-    const driving = active === 'excavator' && !simple && (devices.keys.has('ShiftLeft') || devices.keys.has('ShiftRight') || !!devices.pad?.buttons[PAD.LB]);
+    const driving = hasArm(active) && !simple && (devices.keys.has('ShiftLeft') || devices.keys.has('ShiftRight') || !!devices.pad?.buttons[PAD.LB]);
     const [f, l, lift, curl] = active === 'truck' ? [truckCmd.drive, truckCmd.steer, truckCmd.bed, 0]
       : active === 'dozer' ? [dozerCmd.drive, dozerCmd.turn, dozerCmd.blade, 0]
       : active === 'loader' ? [loaderCmd.drive, loaderCmd.steer, loaderCmd.arm, loaderCmd.tilt]
       : active === 'roller' ? [rollerCmd.drive, rollerCmd.steer, -rollerCmd.shake, 0]
       : active === 'tanker' ? [tankerCmd.drive, tankerCmd.steer, -tankerCmd.spray, 0]
       : active === 'grader' ? [graderCmd.drive, graderCmd.steer, graderCmd.blade, graderCmd.angle]
-      : [driving ? cmd.drive : cmd.stick, driving ? cmd.turn : cmd.swing, cmd.boom, cmd.bucket];
+      : ((c) => [driving ? c.drive : c.stick, driving ? c.turn : c.swing, c.boom, c.bucket])(active === 'breaker' ? breakerCmd : cmd);
     if (playing) hints.update(devices.keys, {
-      vehicle: active, driving, simple, work: mouse ? arm.digging : buttons.work, dump: mouse ? arm.phase === 'dump' : buttons.dump, hold: hold.progress,
+      vehicle: active, driving, simple, work: mouse ? arm.digging : active === 'breaker' ? breakerCmd.hit > 0.5 : buttons.work, dump: mouse ? arm.phase === 'dump' : buttons.dump, hold: hold.progress,
       on: simple ? [] : [f > 0, l > 0, f < 0, l < 0, lift < 0, curl > 0, lift > 0, curl < 0],
     });
     renderer.render(scene, rig.camera);

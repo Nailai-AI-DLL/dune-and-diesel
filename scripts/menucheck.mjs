@@ -113,14 +113,25 @@ try {
 
   // 灑水車:真的按鍵操作,放開右手維持灑水;換車、回首頁都會停
   const wet = '__game.site.terrain.wet.filter((v)=>v>__game.site.terrain.dried+.3).length', tap = async (code, ms = 100) => { await key('keydown', code); await sleep(ms); await key('keyup', code); };
-  await tap('KeyE'); await sleep(300); check('灑水車的下一台回到挖土機', await p.run(`__game.active==='excavator'`));
+  await tap('KeyE'); await sleep(300); check('灑水車的下一台是破碎錘', await p.run(`__game.active==='breaker'`)); await tap('KeyE'); await sleep(300); check('破碎錘的下一台回到挖土機', await p.run(`__game.active==='excavator'`));
   await tap('Digit7'); await sleep(300); await tap('KeyI', 150); await tap('KeyW', 3000);
   check('7 換到灑水車,I 灑水、W 前進會灑濕地面', await p.run(`__game.active==='tanker'&&__game.site.tanker.spraying&&__game.site.tanker.travel>3&&__game.feel.now.spray===1&&${wet}>300`), `${await p.run(wet)} 格`); await picture('tanker');
   await tap('KeyK', 150); await sleep(900); check('K 停止灑水', await p.run('__game.site.tanker.flow===0'));
   await tap('KeyI', 150); await sleep(700); await p.run('__game.menu.host.home()'); await sleep(900); check('灑水中回首頁,自動停水', await p.run('__game.site.tanker.flow===0')); await p.run(`__game.menu.host.play('tanker')`); await sleep(400);
-  await tap('KeyI', 150); await sleep(700); const on = await p.run('__game.site.tanker.flow'); await tap('KeyE'); await sleep(900); check('灑水中換車,自動停水', on === 1 && await p.run(`__game.active==='excavator'&&__game.site.tanker.flow===0`));
+  await tap('KeyI', 150); await sleep(700); const on = await p.run('__game.site.tanker.flow'); await tap('KeyE'); await sleep(900); check('灑水中換車,自動停水', on === 1 && await p.run(`__game.active==='breaker'&&__game.site.tanker.flow===0`));
   await p.run('__game.menu.host.change({simple:true})'); await p.run(`__game.menu.host.play('tanker')`); await sleep(500); await mouse('pointerdown', 0); await sleep(900); const held = await p.run('__game.site.tanker.flow'); await mouse('pointerup', 0); await sleep(900);
   check('滑鼠模式按住左鍵灑水,放開停止', held === 1 && await p.run('__game.site.tanker.flow===0')); await p.run('__game.menu.host.change({simple:false})');
+
+  // 破碎錘:開到露頭上,按住空白鍵敲碎岩石;放開、換車、回首頁都會停
+  const rock = '(()=>{let n=0;const t=__game.site.terrain;for(let i=0;i<t.rock.length;i++)n+=t.firstRock[i]-t.rock[i];return n*t.cell**2})()', hard = `(()=>{const {x,z}={x:21,z:19},t=__game.site.terrain;return t.rockAt(x,z)>t.hardAt(x,z)-.01})()`;
+  await tap('Digit8'); await sleep(300); check('8 換到破碎錘,畫面有岩石露頭', await p.run(`__game.active==='breaker'&&${hard}`));
+  await key('keydown', 'ShiftLeft'); await tap('KeyW', 4300); await key('keyup', 'ShiftLeft'); await sleep(500); await key('keydown', 'Space'); await sleep(5200); const cracked = await p.run(rock); await picture('breaker');
+  check('按住空白鍵敲碎岩石', cracked > 0.4 && await p.run('__game.site.breaker.power===1&&__game.site.breaker.strokes>25'), `${cracked.toFixed(2)} m³`); await key('keyup', 'Space'); await sleep(600); const strokes = await p.run('__game.site.breaker.strokes'); await sleep(500); check('放開就停', strokes === await p.run('__game.site.breaker.strokes'));
+  await tap('KeyK', 1200); check('K 抬得起來', await p.run('__game.site.breaker.boom>.6')); await key('keydown', 'Space'); await sleep(2600); check('懸空敲擊時提示要頂到地面', (await p.run(`document.body.textContent`)).includes(await p.run(`'鋼釺沒有頂到地面'`)) || (await p.run('document.documentElement.lang')) !== 'zh-Hant');
+  await p.run('__game.menu.host.home()'); await sleep(700); check('敲擊中回首頁,自動停止', await p.run('__game.site.breaker.power===0')); await key('keyup', 'Space');
+  await p.run(`__game.menu.host.play('breaker')`); await sleep(400); await key('keydown', 'Space'); await sleep(500); const going = await p.run('__game.site.breaker.power'); await tap('KeyE'); await sleep(600); check('敲擊中換車,自動停止', going === 1 && await p.run(`__game.active==='excavator'&&__game.site.breaker.power===0`)); await key('keyup', 'Space');
+  await p.run('__game.menu.host.change({simple:true})'); await p.run(`__game.menu.host.play('breaker')`); await sleep(900); const was = await p.run('__game.site.breaker.strokes'), point = (type, buttons) => p.run(`document.querySelector('canvas').dispatchEvent(new PointerEvent('${type}',{button:0,buttons:${buttons},pointerId:1,clientX:innerWidth*.5,clientY:innerHeight*.62,bubbles:true}))`); await point('pointermove', 0); await sleep(2500); const spot = await p.run('__game.site.breaker.strokes'); await point('pointerdown', 1); await sleep(5000); const beat = await p.run('__game.site.breaker.strokes'); await picture('breaker-mouse'); await point('pointerup', 0); await sleep(1200);
+  check('滑鼠模式按住左鍵敲擊,放開停止並抬起', spot === was && beat > was + 5 && await p.run('__game.site.breaker.power===0'), `${(beat - was).toFixed(0)} 下`); await p.run('__game.menu.host.change({simple:false})');
 
   // 每種語言、每個畫面、三種視窗大小:文字不超出按鈕,內容不超出視窗,捲動後看得到全部
   const bad = [];
@@ -128,9 +139,9 @@ try {
   for (const [w, h] of [[1440, 860], [1024, 600], [760, 560]]) { await size(w, h); for (let l = 0; l < 5; l++) {
     await p.run(`__game.menu.open('settings')`); await p.run(`document.querySelector('.fields .choice').children[${l}].click()`); const lang = await p.run('document.documentElement.lang');
     for (const s of ['home', 'select', 'how', 'settings', 'fresh', 'pause', 'photo']) { await p.run(`__game.menu.open('${s}')`); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} ${s} ${r}`); if (w === 1440) await picture(`${s}-${lang}`); }
-    // 操作中的按鍵提示,七台機具與兩種操作方式
+    // 操作中的按鍵提示,八台機具與兩種操作方式
     await p.run('__game.menu.host.play()'); await sleep(80);
-    for (const mode of [0, 1]) { for (const d of [1, 2, 3, 4, 5, 6, 7]) { await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'Digit${d}'}))`); await sleep(70); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} 提示${d}-${mode} ${r}`); const over = await p.run(`(()=>{const [a,b]=document.querySelectorAll('.hints .stick'),f=document.querySelector('.hints p').getBoundingClientRect(),q=(r)=>Math.min(r.right,f.right)-Math.max(r.left,f.left)>1&&Math.min(r.bottom,f.bottom)-Math.max(r.top,f.top)>1;return q(a.getBoundingClientRect())||q(b.getBoundingClientRect())})()`); if (over) bad.push(`${lang} ${w} 提示重疊`); if (w === 1440 && d === 1) await picture(`play${mode}-${lang}`); }
+    for (const mode of [0, 1]) { for (const d of [1, 2, 3, 4, 5, 6, 7, 8]) { await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'Digit${d}'}))`); await sleep(70); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} 提示${d}-${mode} ${r}`); const over = await p.run(`(()=>{const [a,b]=document.querySelectorAll('.hints .stick'),f=document.querySelector('.hints p').getBoundingClientRect(),q=(r)=>Math.min(r.right,f.right)-Math.max(r.left,f.left)>1&&Math.min(r.bottom,f.bottom)-Math.max(r.top,f.top)>1;return q(a.getBoundingClientRect())||q(b.getBoundingClientRect())})()`); if (over) bad.push(`${lang} ${w} 提示重疊`); if (w === 1440 && d === 1) await picture(`play${mode}-${lang}`); }
       await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'KeyT'}))`); await sleep(70); }
   } }
   check('五種語言的版面都放得下', !bad.length, bad.slice(0, 12).join('\n  '));

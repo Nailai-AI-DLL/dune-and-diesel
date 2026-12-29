@@ -9,6 +9,9 @@ import { armConsole, chair, DEG, Instruments, Joystick, lampSkin, lathe, seal, s
 import { excavatorPicture } from './cabScreen';
 import { block, Kit, pipe, rod, slab, soften } from './machineParts';
 
+/** 螢幕上的狀態文字、讀數與第三顆燈;省略時為挖土機的斗內土量 */
+export type Gauge = (s: ExcavatorState) => { mode: string | null; amount: { label: string; value: number; full: number; text?: string }; lamp: boolean };
+
 /** 左右側柱的位置。右側較窄:大臂油壓缸緊貼在外,內裝須讓開 */
 const SIDE = { left: 0.425, right: -0.383 }, wall = (a: number) => (a > 0 ? SIDE.left : SIDE.right);
 /**
@@ -25,7 +28,7 @@ export class ExcavatorCab {
   readonly lamps = { travel: lampSkin(0x4fb4ff), swing: lampSkin(0xffb02e), full: lampSkin(0xff5a2a) };
   private time = 0;
 
-  constructor(private cfg: Params['excavator'], private dig: Params['dig']) {
+  constructor(private cfg: Params['excavator'], private dig: Params['dig'], private gauge?: Gauge) {
     const s = skins(), k = new Kit();
     this.shell(k, s); this.furniture(k, s);
     k.into(this.group);
@@ -114,11 +117,12 @@ export class ExcavatorCab {
     this.travel.left.rotation.x = e.to(l.trackLeft, dt) * 15 * DEG + jitter(4) * 1.5;
     this.travel.right.rotation.x = f.to(l.trackRight, dt) * 15 * DEG + jitter(5) * 1.5;
     const driving = cmd.drive !== 0 || cmd.turn !== 0, { capacity } = this.dig, { boomPivot, boomLength, bucketLength } = this.cfg, pose = armPose(s, this.cfg), tip = pose.bucketPivot, bend = pose.boomAngle + 0.33;
+    const own = this.gauge?.(s);
     // 指針:左為引擎、右為液壓
-    this.panel.update([0.22 + 0.6 * feel.load, 0.08 + 0.8 * feel.hydraulics], [driving, cmd.swing !== 0, s.load > capacity * 0.95], {
-      mode: t(driving ? 'cab.travel' : 'cab.work'), moving: driving, ...slopes(this.group),
+    this.panel.update([0.22 + 0.6 * feel.load, 0.08 + 0.8 * feel.hydraulics], [driving, cmd.swing !== 0, own ? own.lamp : s.load > capacity * 0.95], {
+      mode: own?.mode ?? t(driving ? 'cab.travel' : 'cab.work'), moving: driving || !!own?.mode, ...slopes(this.group),
       picture: excavatorPicture([boomPivot, { r: boomPivot.r + Math.cos(bend) * boomLength * 0.5, y: boomPivot.y + Math.sin(bend) * boomLength * 0.5 }, pose.stickPivot, tip, { r: tip.r + Math.cos(pose.bucketAngle) * bucketLength, y: tip.y + Math.sin(pose.bucketAngle) * bucketLength }]),
-      amount: { label: t('cab.bucket'), value: s.load, full: capacity }, effort: feel.load, swing: s.swing,
+      amount: own?.amount ?? { label: t('cab.bucket'), value: s.load, full: capacity }, effort: feel.load, swing: s.swing,
     }, dt, jitter);
   }
 }

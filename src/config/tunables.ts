@@ -53,6 +53,12 @@ export const TUNABLES: TunableGroup[] = [
     t('tanker.speed.drive', '最高速度', 8, 40, 1, 'km/h', 3.6), t('tanker.maxSteer', '方向盤轉角', 15, 45, 1, '°', rad),
     t('tanker.spray.width', '灑水寬度', 3, 10, 0.5, 'm'), t('tanker.spray.rate', '淋濕速度', 1, 10, 0.5), t('tanker.spray.dry', '乾燥時間', 1, 60, 1, '分鐘'),
   ] },
+  { name: '破碎錘', items: [
+    t('breaker.hammer.rate', '每秒敲擊次數', 3, 14, 1), t('breaker.hammer.rock', '敲碎岩石的時間', 0.3, 5, 0.1, '秒'),
+    t('breaker.hammer.radius', '敲碎的半徑', 0.5, 1.6, 0.1, 'm'), t('breaker.hammer.depth', '敲碎的深度', 10, 100, 5, 'cm', 100),
+    t('breaker.speed.swing', '車身迴轉', 15, 120, 1, '°/秒', rad), t('breaker.speed.boom', '大臂', 10, 60, 1, '°/秒', rad),
+    t('breaker.speed.stick', '小臂', 10, 80, 1, '°/秒', rad), t('breaker.speed.bucket', '破碎錘角度', 20, 140, 1, '°/秒', rad),
+  ] },
   { name: '鏡頭與畫面', items: [
     t('camera.follow', '鏡頭跟隨', 0.5, 8, 0.1), t('feel.shake', '鏡頭微震', 0, 200, 5, '%', 100), t('feel.dust', '塵土量', 0, 200, 5, '%', 100), t('feel.glass', '玻璃髒污', 0, 200, 5, '%', 100),
   ] },

@@ -1,5 +1,5 @@
 import type { Params } from '../config/params';
-import { GRAVEL, SAND, SOIL, type Land } from './land';
+import { GRAVEL, ROCK, SAND, SOIL, type Land } from './land';
 
 /** 機具需要的地面查詢。 */
 export interface Terrain {
@@ -9,14 +9,16 @@ export interface Terrain {
   hardAt(x: number, z: number): number;
   /** 斗齒能否切入此處 */
   diggable(x: number, z: number): boolean;
+  /** 該點所在格子的岩石頂面;只有破碎錘敲得碎 */
+  rockAt(x: number, z: number): number;
 }
 /** 挖不動的平地,供單獨測試機具。 */
-export const flatTerrain: Terrain = { heightAt: () => 0, hardAt: () => 0, diggable: () => false };
+export const flatTerrain: Terrain = { heightAt: () => 0, hardAt: () => 0, diggable: () => false, rockAt: () => -Infinity };
 
 /** 開場地形的抽樣;地圖改版後舊存檔對不上 */
 export interface MapSample { n: number; land: Float32Array }
 /** 一塊 8 m 見方的地形,只記錄與開場不同的格子 */
-export interface TileSave { key: number; at: Uint32Array; hard: Float32Array; loose: Float32Array; mix: Float32Array; /** 壓實層厚度與土質;壓路機出現前的存檔沒有 */ packed?: Float32Array; packedMix?: Float32Array; /** 灑水留下的濕度刻度(見 DeformableTerrain.wet);沒有濕過的地塊不記 */ wet?: Float32Array }
+export interface TileSave { key: number; at: Uint32Array; hard: Float32Array; loose: Float32Array; mix: Float32Array; /** 壓實層厚度與土質;壓路機出現前的存檔沒有 */ packed?: Float32Array; packedMix?: Float32Array; /** 灑水留下的濕度刻度(見 DeformableTerrain.wet);沒有濕過的地塊不記 */ rock?: Float32Array; wet?: Float32Array }
 
 /** 濕的表層有多厚(公尺) */
 const DAMP = 0.07;
@@ -37,6 +39,7 @@ export class DeformableTerrain implements Terrain {
   /** 濕度刻度:減去 dried 為此刻的濕度 0–1。變乾只需推進 dried,不必逐格更新 */ readonly wet: Float32Array;
   /** 至今累計乾了多少,1 為從全濕到全乾 */ dried = 0;
   /** 濕度刻度到過的最高值 */ private peak = 0;
+  /** 還沒敲碎的岩石頂面。預設為岩盤深度,有露頭的地方較高 */ readonly rock: Float32Array; private readonly firstRock: Float32Array;
   /** 原始地面高度,以及鬆沙底、碎石頂的高度 */
   readonly origin: Float32Array; private readonly sandFloor: Float32Array; private readonly gravelTop: Float32Array;
   /** 最近一次 cut 或 scrape 取走的土質 */ takenMix = SOIL;
@@ -68,11 +71,15 @@ export class DeformableTerrain implements Terrain {
     // 沒有指定地形時是全平、單一土質
     this.sandFloor = new Float32Array(this.n ** 2).fill(Infinity);
     this.gravelTop = new Float32Array(this.n ** 2).fill(-Infinity);
+    this.rock = new Float32Array(this.n ** 2).fill(-soil.bedrock);
     if (land) for (let i = 0; i < this.hard.length; i++) {
       const cx = i % this.n, x = (cx + 0.5) * this.cell - this.half, z = ((i - cx) / this.n + 0.5) * this.cell - this.half, h = land.height(x, z);
       this.hard[i] = h; this.origin[i] = h;
       this.sandFloor[i] = h - land.sand(x, z); this.gravelTop[i] = h - land.gravel(x, z);
+      const deep = land.rock?.(x, z) ?? Infinity;
+      if (deep < Infinity) { this.rock[i] = Math.max(-soil.bedrock, h - deep); if (this.rock[i] > h) this.rock[i] = h; }
     }
+    this.firstRock = this.rock.slice();
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++)
       if (dx || dz) this.near.push({ dx, dz, di: dz * this.n + dx, dist: Math.hypot(dx, dz) * this.cell });
   }
@@ -81,6 +88,7 @@ export class DeformableTerrain implements Terrain {
   private index(x: number, z: number) { return this.col(z) * this.n + this.col(x); }
   top(i: number) { return this.hard[i] + this.loose[i]; }
   hardAt(x: number, z: number) { return this.hard[this.index(x, z)]; }
+  rockAt(x: number, z: number) { return this.rock[this.index(x, z)]; }
   topAt(x: number, z: number) { return this.top(this.index(x, z)); }
   /** 比開場地面高多少;被挖低時為負 */
   raised(x: number, z: number) { const i = this.index(x, z); return this.top(i) - this.origin[i]; }
@@ -88,11 +96,13 @@ export class DeformableTerrain implements Terrain {
     const edge = this.half - this.soil.border;
     return Math.abs(x) < edge && Math.abs(z) < edge;
   }
-  /** 第 i 格在高度 y 的土質;壓實層為填進來的土,其下為原生土 */
-  kind(i: number, y: number) { return this.packed[i] > 0 && y > this.hard[i] - this.packed[i] ? Math.round(this.packedMix[i]) : this.native(i, y); }
-  private native(i: number, y: number) { return y <= this.gravelTop[i] ? GRAVEL : y > this.sandFloor[i] ? SAND : SOIL; }
+  /** 第 i 格在高度 y 的土質;壓實層為填進來的土(敲碎的岩石壓實後算碎石),其下為原生土 */
+  kind(i: number, y: number) { return this.packed[i] > 0 && y > this.hard[i] - this.packed[i] ? Math.min(GRAVEL, Math.round(this.packedMix[i])) : this.native(i, y); }
+  private native(i: number, y: number) { return y <= this.rock[i] ? ROCK : y <= this.gravelTop[i] ? GRAVEL : y > this.sandFloor[i] ? SAND : SOIL; }
   /** 該處表面的土質 */
   mixAt(x: number, z: number) { const i = this.index(x, z); return this.loose[i] > 0.01 ? this.mix[i] : this.kind(i, this.hard[i] - 1e-4); }
+  /** 該處鬆土下方那一面的土質 */
+  groundAt(x: number, z: number) { const i = this.index(x, z); return this.kind(i, this.hard[i] - 1e-4); }
   /** 該處地面的濕度 0–1。只影響外觀與揚塵,不影響挖掘與行駛 */
   /** 可能還有濕的地方 */
   get damp() { return this.peak > this.dried; }
@@ -125,7 +135,7 @@ export class DeformableTerrain implements Terrain {
   /** 該處裸露或鬆土下方的土質對應的挖掘阻力倍率 */
   resistanceAt(x: number, z: number) {
     const i = this.index(x, z), k = this.kind(i, this.hard[i] - 1e-4);
-    return k === SAND ? this.soil.sandResistance : k === GRAVEL ? this.soil.gravelResistance : 1;
+    return k === SAND ? this.soil.sandResistance : k >= GRAVEL ? this.soil.gravelResistance : 1;
   }
   /** 把第 i 格高於 floor 的硬土挖鬆,混進該格鬆土的土質(鬆土厚度由呼叫端更新)。y 為判斷原生土質的高度,省略時取中間 */
   private loosen(i: number, floor: number, y?: number) {
@@ -163,7 +173,7 @@ export class DeformableTerrain implements Terrain {
   cut(x: number, z: number, y: number, room = Infinity): number {
     if (!this.diggable(x, z)) return 0;
     const i = this.index(x, z), hard = this.hard[i];
-    const floor = Math.max(y, -this.soil.bedrock);
+    const floor = Math.max(y, this.rock[i]);
     if (floor >= this.top(i) || (room <= 0 && floor >= hard)) return 0;
     const above = floor >= hard ? this.top(i) - floor : this.loose[i] + (hard - floor) * this.soil.swell;
     const under = floor >= hard ? floor - hard : 0;
@@ -174,6 +184,30 @@ export class DeformableTerrain implements Terrain {
     this.loose[i] = under + Math.max(0, above - taken / this.area);
     this.touch(i);
     return taken;
+  }
+
+  /**
+   * 敲碎 (x,z) 周圍的硬土與岩石,就地變成鬆的碎塊,不搬動也不增減土量。中央最深,邊緣參差。
+   * 不低於 soil.deepest。回傳敲碎的體積(鬆土計)與平均土質。
+   */
+  shatter(x: number, z: number, radius: number, depth: number): { volume: number; mix: number } {
+    const { swell, deepest } = this.soil;
+    let volume = 0, kind = 0;
+    for (let cz = this.col(z - radius); cz <= this.col(z + radius); cz++) for (let cx = this.col(x - radius); cx <= this.col(x + radius); cx++) {
+      const px = (cx + 0.5) * this.cell - this.half, pz = (cz + 0.5) * this.cell - this.half, i = cz * this.n + cx, rough = Math.sin(i * 12.9898) * 43758.5453, jag = rough - Math.floor(rough);
+      const d = Math.hypot(px - x, pz - z) / (radius * (0.82 + 0.36 * jag));
+      if (d >= 1 || !this.diggable(px, pz)) continue;
+      const hard = this.hard[i], floor = Math.max(-deepest, hard - depth * Math.sqrt(1 - d ** 4) * (0.8 + 0.4 * jag)), stone = Math.min(hard, this.rock[i]);
+      if (hard - floor < 1e-3) continue;
+      const before = this.loose[i];
+      if (hard > stone) { const to = Math.max(floor, stone); this.loosen(i, to); this.loose[i] += (hard - to) * swell; kind += this.mix[i] * (hard - to); }
+      if (floor < stone) { this.blend(i, (stone - floor) * swell, ROCK); this.loose[i] += (stone - floor) * swell; this.hard[i] = floor; kind += ROCK * (stone - floor); }
+      if (floor < this.rock[i]) this.rock[i] = floor;
+      // 位置存成單精度,硬土面要與岩石面對齊,才不會留下極薄的一層
+      volume += this.loose[i] - before;
+      this.bury(i, hard - floor); this.touch(i);
+    }
+    return { volume: volume * this.area, mix: volume > 0 ? (kind * swell) / volume : SOIL };
   }
 
   /** 取走高於 y 的鬆土;厚度超過 limit 時視為埋在土堆裡,不取。 */
@@ -261,8 +295,9 @@ export class DeformableTerrain implements Terrain {
         this.touch(to);
         moved = true;
       }
-      if (crumble > settle) {
-        const drop = slideSpeed * Math.min(crumbleMax, Math.max(crumble * slideRate, settle / 2));
+      // 岩石不會自己崩落,立得住直壁
+      const drop = crumble > settle ? Math.min(hard - this.rock[i], slideSpeed * Math.min(crumbleMax, Math.max(crumble * slideRate, settle / 2))) : 0;
+      if (drop > 0) {
         this.loosen(i, hard - drop, hard - this.packed[i] - 1e-4);
         this.loose[i] += drop * swell;
         this.bury(i, drop);
@@ -298,7 +333,7 @@ export class DeformableTerrain implements Terrain {
     // 高於平均面的土補到低處;補不完就少取一些
     const give = cells.map((c) => {
       const over = (c.over - mean) * level, soft = Math.min(Math.max(0, over), this.loose[c.i]);
-      return { over, soft, /* 岩盤削不動 */ firm: over > soft ? Math.max(0, Math.min(over - soft, shave, this.hard[c.i] + this.soil.bedrock)) : 0 };
+      return { over, soft, /* 岩盤削不動 */ firm: over > soft ? Math.max(0, Math.min(over - soft, shave, this.hard[c.i] - this.rock[c.i])) : 0 };
     });
     const have = give.reduce((v, g) => v + g.soft + g.firm * swell, 0), room = give.reduce((v, g) => v + Math.max(0, -g.over), 0), part = have > 0 ? Math.min(1, room / have) : 0;
     let moved = 0, kind = 0;
@@ -362,6 +397,8 @@ export class DeformableTerrain implements Terrain {
     let firm = false; for (let k = 0; k < count && !firm; k++) firm = packed[all[k]] > 0;
     if (firm) { out.packed = new Float32Array(count); out.packedMix = new Float32Array(count); }
     let damp = false; for (let k = 0; k < count && !damp; k++) damp = wet[all[k]] > dried;
+    let stone = false; for (let k = 0; k < count && !stone; k++) stone = this.rock[all[k]] !== this.firstRock[all[k]];
+    if (stone) out.rock = Float32Array.from({ length: count }, (_, k) => this.rock[all[k]]);
     if (damp) out.wet = Float32Array.from({ length: count }, (_, k) => wet[all[k]]);
     for (let k = 0; k < count; k++) { const i = all[k]; out.hard[k] = hard[i]; out.loose[k] = loose[i]; out.mix[k] = mix[i]; if (firm) { out.packed![k] = packed[i]; out.packedMix![k] = packedMix[i]; } }
     return out;
@@ -378,14 +415,17 @@ export class DeformableTerrain implements Terrain {
     // 抽樣容許 1 公釐誤差:瀏覽器更新後,數學函式的末位可能略有不同
     if (!map || map.n !== this.n || !good(map.land, mine.land.length, -100, 100) || map.land.some((v, i) => Math.abs(v - mine.land[i]) > 1e-3)) return false;
     return tiles.every((t) => !!t && t.at instanceof Uint32Array && t.at.every((i) => i < cells)
-      && good(t.hard, t.at.length, -this.soil.bedrock - 0.01, 100) && good(t.loose, t.at.length, 0, 100) && good(t.mix, t.at.length, SAND, GRAVEL)
-      && (t.packed === undefined ? t.packedMix === undefined : good(t.packed, t.at.length, 0, 200) && good(t.packedMix, t.at.length, SAND, GRAVEL))
+      && good(t.hard, t.at.length, -Math.max(this.soil.bedrock, this.soil.deepest) - 0.01, 100) && good(t.loose, t.at.length, 0, 100) && good(t.mix, t.at.length, SAND, ROCK)
+      && (t.packed === undefined ? t.packedMix === undefined : good(t.packed, t.at.length, 0, 200) && good(t.packedMix, t.at.length, SAND, ROCK))
+      && (t.rock === undefined || good(t.rock, t.at.length, -Math.max(this.soil.bedrock, this.soil.deepest) - 0.01, 100))
       && (t.wet === undefined || good(t.wet, t.at.length, 0, dried + 1.01)));
   }
   /** 套用到剛建立、還沒動過的地形。重新檢查這些格子的坡度,存檔時還在崩落的會繼續 */
   load(tiles: readonly TileSave[], dried = 0): void {
     this.dried = dried;
-    for (const t of tiles) t.at.forEach((i, k) => { this.hard[i] = t.hard[k]; this.loose[i] = t.loose[k]; this.mix[i] = t.mix[k]; if (t.packed) { this.packed[i] = t.packed[k]; this.packedMix[i] = t.packedMix![k]; } if (t.wet) { this.wet[i] = t.wet[k]; if (t.wet[k] > this.peak) this.peak = t.wet[k]; } });
+    for (const t of tiles) t.at.forEach((i, k) => { this.hard[i] = t.hard[k]; this.loose[i] = t.loose[k]; this.mix[i] = t.mix[k]; if (t.packed) { this.packed[i] = t.packed[k]; this.packedMix[i] = t.packedMix![k]; } if (t.wet) { this.wet[i] = t.wet[k]; if (t.wet[k] > this.peak) this.peak = t.wet[k]; }
+      // 岩石露頭出現前就挖過的地方,岩石頂面跟著降到挖過的高度;填回並壓實的部分也不是岩石
+      this.rock[i] = Math.min(t.rock ? t.rock[k] : this.rock[i], t.hard[k] - (t.rock ? 0 : t.packed?.[k] ?? 0)); });
     for (const t of tiles) for (const i of t.at) this.around(i);
   }
 

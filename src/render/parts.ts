@@ -18,10 +18,10 @@ export function box(w: number, h: number, d: number, x: number, y: number, z: nu
   return mesh;
 }
 
-/** 土質顏色:沙、土、碎石之間漸變 */
-const SOILS = [0xd0b187, 0xb39571, 0xa99a84].map((c) => new THREE.Color(c));
+/** 土質顏色:沙、土、碎石、岩石之間漸變 */
+const SOILS = [0xd0b187, 0xb39571, 0xa99a84, 0xa59c8f].map((c) => new THREE.Color(c));
 export function soilColor(mix: number, out = new THREE.Color()) {
-  const k = Math.min(1, Math.max(0, Math.floor(mix)));
+  const k = Math.min(2, Math.max(0, Math.floor(mix)));
   return out.copy(SOILS[k]).lerp(SOILS[k + 1], Math.min(1, mix - k));
 }
 

@@ -12,13 +12,14 @@ export interface Feel {
   /** 壓路機:油門、車速、振動強度(停著時較輕) */ rollerThrottle: number; rollerSpeed: number; buzz: number; /** 正在壓實鬆土 */ press: number;
   /** 平地機:油門、車速 */ graderThrottle: number; graderSpeed: number;
   /** 灑水車:油門、車速、水壓 */ tankerThrottle: number; tankerSpeed: number; spray: number;
+  /** 破碎錘:引擎負載、履帶速度、敲擊力道(沒頂著地面時很輕)、這一幀敲了幾下、敲的地面有多硬 0–1 */ breakerLoad: number; breakerSpeed: number; hammer: number; hits: number; stone: number;
   /** 推土刀、刮刀與裝載機手臂的液壓動作 */ tool: number;
   /** 正在挖的土質:0 沙、1 土、2 碎石 */ coarse: number;
   /** 鏡頭震動 */ shake: number;
 }
 export const quiet = (): Feel => ({
   load: 0, hydraulics: 0, dig: 0, land: 0, bed: 0, slide: 0, tracks: 0, truckSpeed: 0, throttle: 0, hollow: 1, ram: 0,
-  dozerLoad: 0, dozerSpeed: 0, loaderThrottle: 0, loaderSpeed: 0, rollerThrottle: 0, rollerSpeed: 0, buzz: 0, press: 0, graderThrottle: 0, graderSpeed: 0, tankerThrottle: 0, tankerSpeed: 0, spray: 0, tool: 0, coarse: 1, shake: 0,
+  dozerLoad: 0, dozerSpeed: 0, loaderThrottle: 0, loaderSpeed: 0, rollerThrottle: 0, rollerSpeed: 0, buzz: 0, press: 0, graderThrottle: 0, graderSpeed: 0, tankerThrottle: 0, tankerSpeed: 0, spray: 0, breakerLoad: 0, breakerSpeed: 0, hammer: 0, hits: 0, stone: 0, tool: 0, coarse: 1, shake: 0,
 });
 /** 各事件達到最大強度的流量(立方公尺/秒) */
 const FULL = { cut: 1.2, land: 2, bed: 2, slide: 4, press: 0.5 } as const;
@@ -29,34 +30,38 @@ export class FeelMeter {
   readonly now = quiet();
   /** 切土、落地與滑落聲的位置:最近一次事件的土量加權中心 */
   spots = { cut: { x: 0, y: 0, z: 0 }, land: { x: 0, y: 0, z: 0 }, slide: { x: 0, y: 0, z: 0 } };
-  private lastTruckSpeed = 0;
+  private lastTruckSpeed = 0; private lastStroke = -1;
 
   update(site: Site, happenings: readonly Happening[], active: VehicleName, dt: number): Feel {
     const f = this.now;
+    f.hits = 0;
     if (dt <= 0) return f;
-    const { excavator: e, truck: t, dozer: d, loader: l, roller: o, grader: g, tanker: w, p } = site, sp = p.excavator.speed;
+    const { excavator: e, truck: t, dozer: d, loader: l, roller: o, grader: g, tanker: w, breaker: b, p } = site, sp = p.excavator.speed;
     const sum = { cut: 0, land: 0, bed: 0, slide: 0, press: 0 };
-    for (const h of happenings) sum[h.kind] += h.volume;
+    // 敲碎岩石的聲音與切土相同
+    const cuts = (h: Happening) => h.kind === 'cut' || h.kind === 'smash';
+    for (const h of happenings) if (h.kind !== 'hit') sum[h.kind === 'smash' ? 'cut' : h.kind] += h.volume;
     for (const k of ['cut', 'land', 'slide'] as const) {
       if (sum[k] <= 0) continue;
       const at = { x: 0, y: 0, z: 0 };
-      for (const h of happenings) if (h.kind === k) for (const a of ['x', 'y', 'z'] as const) at[a] += (h[a] * h.volume) / sum[k];
+      for (const h of happenings) if (h.kind === k || (k === 'cut' && cuts(h))) for (const a of ['x', 'y', 'z'] as const) at[a] += (h[a] * h.volume) / sum[k];
       this.spots[k] = at;
     }
     const ease = (key: keyof Feel, goal: number, up: number, down: number) => { f[key] += (goal - f[key]) * (1 - Math.exp(-dt / (goal > f[key] ? up : down))); };
     // 開根號讓小量也聽得見
     const rate = (k: keyof typeof FULL) => Math.sqrt(cap(sum[k] / dt / FULL[k]));
 
-    if (sum.cut > 0) ease('coarse', happenings.reduce((v, h) => v + (h.kind === 'cut' ? (h.mix * h.volume) / sum.cut : 0), 0), 0.15, 0.15);
+    if (sum.cut > 0) ease('coarse', happenings.reduce((v, h) => v + (cuts(h) ? (Math.min(2, h.mix) * h.volume) / sum.cut : 0), 0), 0.15, 0.15);
     ease('dig', rate('cut'), 0.05, 0.18);
     ease('land', rate('land'), 0.04, 0.25);
     ease('bed', rate('bed'), 0.04, 0.2);
     ease('slide', rate('slide'), 0.1, 0.4);
     ease('press', rate('press'), 0.08, 0.25);
-    const joints = Math.max(...(['swing', 'boom', 'stick', 'bucket'] as const).map((j) => Math.abs(e.vel[j]) / sp[j]));
+    const moving = (m: typeof e, top: typeof sp) => Math.max(...(['swing', 'boom', 'stick', 'bucket'] as const).map((j) => Math.abs(m.vel[j]) / top[j]));
+    const joints = Math.max(moving(e, sp), moving(b, p.breaker.speed));
     ease('hydraulics', cap(joints), 0.06, 0.12);
     f.tracks = Math.max(Math.abs(e.vel.drive), (Math.abs(e.vel.turn) * p.excavator.trackGauge) / 2);
-    ease('load', cap(0.35 * f.hydraulics + 0.75 * f.dig * (active === 'excavator' ? 1.4 - e.ease : 0) + (0.5 * f.tracks) / sp.drive), 0.15, 0.4);
+    ease('load', cap(0.35 * f.hydraulics * (active === 'breaker' ? 0 : 1) + 0.75 * f.dig * (active === 'excavator' ? 1.4 - e.ease : 0) + (0.5 * f.tracks) / sp.drive), 0.15, 0.4);
     const speed = Math.abs(t.vel.drive), accel = (speed - this.lastTruckSpeed) / dt;
     this.lastTruckSpeed = speed;
     f.truckSpeed = speed;
@@ -79,12 +84,19 @@ export class FeelMeter {
     ease('graderThrottle', cap((0.4 * f.graderSpeed) / p.grader.speed.drive + 0.75 * drag), 0.2, 0.4);
     f.tankerSpeed = Math.abs(w.vel.drive); f.spray = w.flow;
     ease('tankerThrottle', cap((0.5 * f.tankerSpeed) / p.tanker.speed.drive + 0.3 * w.flow), 0.2, 0.4);
+    f.breakerSpeed = Math.max(Math.abs(b.vel.drive), (Math.abs(b.vel.turn) * p.breaker.trackGauge) / 2);
+    // 接續存檔或剛開始時不補敲
+    const stroke = Math.floor(b.strokes); f.hits = this.lastStroke < 0 ? 0 : Math.min(2, Math.max(0, stroke - this.lastStroke)); this.lastStroke = stroke;
+    f.hammer = b.power * (b.touching ? 1 : 0.22);
+    f.stone = b.touching ? site.terrain.groundAt(b.spotX, b.spotZ) / 3 : 0;
+    ease('breakerLoad', cap(0.35 * (active === 'breaker' ? f.hydraulics : 0) + 0.45 * f.hammer + (0.5 * f.breakerSpeed) / p.breaker.speed.drive), 0.15, 0.4);
     // 只有自己駕駛的機具會震到鏡頭
     ease('shake', cap(active === 'dozer' ? 0.6 * push * f.dig + (0.25 * f.dozerSpeed) / p.dozer.speed.drive
       : active === 'loader' ? 0.7 * crowd + (0.3 * f.loaderSpeed) / p.loader.speed.drive + 0.2 * f.bed
       : active === 'roller' ? 0.32 * f.buzz + (0.15 * f.rollerSpeed) / p.roller.speed.drive
       : active === 'grader' ? 0.45 * drag * f.dig + (0.25 * f.graderSpeed) / p.grader.speed.drive
       : active === 'tanker' ? (0.35 * f.tankerSpeed) / p.tanker.speed.drive + 0.06 * w.flow
+      : active === 'breaker' ? 0.5 * f.hammer * (0.55 + 0.45 * f.stone) + 0.35 * f.dig + (0.2 * f.breakerSpeed) / p.breaker.speed.drive
       : active === 'excavator'
       ? 0.7 * f.dig * (1.3 - e.ease) + 0.25 * f.bed + (0.2 * f.tracks) / sp.drive
       : (0.35 * speed) / p.truck.speed.drive + 0.3 * f.bed + 0.15 * f.ram), 0.05, 0.2);

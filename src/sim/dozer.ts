@@ -40,7 +40,7 @@ export const WALL = 0.7;
 export function clearedAhead(s: Pose, edgeY: number, reach: number, half: number, terrain: Terrain): Terrain {
   const fx = Math.sin(s.heading), fz = Math.cos(s.heading), { x: sx, z: sz } = s;
   return {
-    diggable: (x, z) => terrain.diggable(x, z), hardAt: (x, z) => terrain.hardAt(x, z),
+    diggable: (x, z) => terrain.diggable(x, z), rockAt: (x, z) => terrain.rockAt(x, z), hardAt: (x, z) => terrain.hardAt(x, z),
     heightAt: (x, z) => {
       const h = terrain.heightAt(x, z), dx = x - sx, dz = z - sz;
       return h > edgeY && terrain.hardAt(x, z) < edgeY + WALL && dx * fx + dz * fz > reach - 0.6 && Math.abs(dx * fz - dz * fx) < half ? edgeY : h;

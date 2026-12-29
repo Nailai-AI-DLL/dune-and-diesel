@@ -1,12 +1,12 @@
-import { idleCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand, type DozerCommand, type ExcavatorCommand, type GraderCommand, type LoaderCommand, type RollerCommand, type TankerCommand, type TruckCommand } from '../sim/command';
+import { idleBreakerCommand, idleCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand, type BreakerCommand, type DozerCommand, type ExcavatorCommand, type GraderCommand, type LoaderCommand, type RollerCommand, type TankerCommand, type TruckCommand } from '../sim/command';
 
 /** 標準手把配置中用到的欄位。 */
 export interface PadSnapshot { axes: readonly number[]; buttons: readonly boolean[] }
-export const PAD = { Y: 3, LB: 4, VIEW: 8, MENU: 9, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
+export const PAD = { Y: 3, LB: 4, RB: 5, RT: 7, VIEW: 8, MENU: 9, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
 
 /** 本遊戲會用到的鍵;只攔截這些鍵的瀏覽器預設行為。 */
 export const GAME_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyC', 'KeyH', 'KeyE', 'KeyR', 'KeyM', 'KeyP', 'KeyT', 'Space', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'ShiftLeft', 'ShiftRight',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyC', 'KeyH', 'KeyE', 'KeyR', 'KeyM', 'KeyP', 'KeyT', 'Space', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'ShiftLeft', 'ShiftRight',
 ]);
 
 const clamp1 = (v: number) => Math.min(1, Math.max(-1, v));
@@ -36,6 +36,11 @@ export function excavatorCommand(keys: ReadonlySet<string>, pad: PadSnapshot | n
   }
   for (const k of Object.keys(cmd) as (keyof ExcavatorCommand)[]) cmd[k] = clamp1(cmd[k]) || 0;
   return cmd;
+}
+
+/** 破碎錘:兩手與挖土機相同;按住空白鍵(手把 RT 或 RB)敲擊。 */
+export function breakerCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null, dz: number): BreakerCommand {
+  return { ...idleBreakerCommand(), ...excavatorCommand(keys, pad, dz), hit: keys.has('Space') || pad?.buttons[PAD.RT] || pad?.buttons[PAD.RB] ? 1 : 0 };
 }
 
 /** 卡車:左手開車,右手推拉控制車斗(往後拉為升起,與大臂抬起同向)。 */

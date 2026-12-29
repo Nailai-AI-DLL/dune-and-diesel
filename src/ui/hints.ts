@@ -1,10 +1,11 @@
 import { onLang, t, type Key } from '../i18n';
-import type { VehicleName } from '../sim/site';
+import { hasArm, type VehicleName } from '../sim/collide';
 
 type Four = readonly [Key | '', Key | '', Key | '', Key | ''];
 /** 各機具兩手的動作,依 W A S D 與 I J K L 的順序 */
 export const LAYOUT: Record<VehicleName, { left: Four; right: Four }> = {
   excavator: { left: ['key.stickOut', 'key.swingLeft', 'key.stickIn', 'key.swingRight'], right: ['key.boomDown', 'key.curl', 'key.boomUp', 'key.dump'] },
+  breaker: { left: ['key.stickOut', 'key.swingLeft', 'key.stickIn', 'key.swingRight'], right: ['key.boomDown', 'key.hammerIn', 'key.boomUp', 'key.hammerOut'] },
   dozer: { left: ['key.forward', 'key.left', 'key.back', 'key.right'], right: ['key.bladeDown', '', 'key.bladeUp', ''] },
   loader: { left: ['key.forward', 'key.left', 'key.reverse', 'key.right'], right: ['key.armDown', 'key.tiltBack', 'key.armUp', 'key.tiltOut'] },
   roller: { left: ['key.forward', 'key.left', 'key.reverse', 'key.right'], right: ['key.shakeOn', '', 'key.shakeOff', ''] },
@@ -14,7 +15,7 @@ export const LAYOUT: Record<VehicleName, { left: Four; right: Four }> = {
 };
 const DRIVE: Four = ['key.forward', 'key.left', 'key.back', 'key.right'];
 /** 滑鼠模式左鍵、右鍵(或空白鍵)的作用 */
-const WORK: Partial<Record<VehicleName, Key>> = { excavator: 'work.excavator', dozer: 'work.dozer', loader: 'work.loader', roller: 'work.roller', grader: 'work.grader', tanker: 'work.tanker' };
+const WORK: Partial<Record<VehicleName, Key>> = { excavator: 'work.excavator', dozer: 'work.dozer', loader: 'work.loader', roller: 'work.roller', grader: 'work.grader', tanker: 'work.tanker', breaker: 'work.breaker' };
 const DUMP: Partial<Record<VehicleName, Key>> = { excavator: 'dump.excavator', truck: 'dump.truck', loader: 'dump.loader', grader: 'dump.grader' };
 const CODES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL'];
 
@@ -29,7 +30,7 @@ export class Hints {
   private el = document.createElement('section');
   private caps: { cell: HTMLElement; cap: HTMLElement; text: HTMLElement }[] = [];
   private title: HTMLElement;
-  private mouse = document.createElement('div');
+  /** 滑鼠模式的左右鍵;破碎錘在雙搖桿模式也用來顯示空白鍵 */ private mouse = document.createElement('div');
   private foot = document.createElement('p');
   private note = document.createElement('p');
   private alert = document.createElement('p');
@@ -94,18 +95,19 @@ export class Hints {
     if (id !== this.shown) {
       this.shown = id;
       this.el.setAttribute('aria-label', t('hints.label'));
-      this.title.textContent = t(simple || vehicle !== 'excavator' || driving ? 'hand.leftDrive' : 'hand.left');
+      this.title.textContent = t(simple || !hasArm(vehicle) || driving ? 'hand.leftDrive' : 'hand.left');
       [...(driving || simple ? DRIVE : layout.left), ...layout.right].forEach((key, i) => {
         this.caps[i].text.textContent = key && t(key);
         this.caps[i].cell.style.visibility = key ? '' : 'hidden';
       });
       this.el.classList.toggle('simple', simple);
+      this.el.classList.toggle('extra', !simple && vehicle === 'breaker');
       this.el.querySelector<HTMLElement>('.stick:last-child h2')!.textContent = t(simple ? 'hand.mouse' : 'hand.right');
       const work = WORK[vehicle], dump = DUMP[vehicle];
-      this.mouse.innerHTML = [['work', 'hand.lmb', work], ['dump', 'hand.rmb', dump]].map(([kind, key, act]) => act ? `<span><kbd data-kind="${kind}">${t(key as Key)}</kbd> ${t(act as Key)}</span>` : '').join('');
+      this.mouse.innerHTML = [['work', simple ? 'hand.lmb' : 'hand.space', work], ['dump', 'hand.rmb', dump]].map(([kind, key, act]) => act ? `<span><kbd data-kind="${kind}">${t(key as Key)}</kbd> ${t(act as Key)}</span>` : '').join('');
       // 滑鼠模式中點擊用來工作,不能換車;挖土機固定用外部視角
-      const shared: Key[] = [simple ? 'share.switchEasy' : 'share.switch', 'share.look', 'share.zoom', ...(simple && vehicle === 'excavator' ? [] : ['share.cab'] as const), 'share.recover', 'share.mute', 'share.tune', 'share.mode', 'share.hide', 'share.menu'];
-      const tips: Key[] = simple ? [`easy.${vehicle}`] : vehicle === 'excavator' ? ['tip.excavator', 'tip.shift'] : [`tip.${vehicle}`];
+      const shared: Key[] = [simple ? 'share.switchEasy' : 'share.switch', 'share.look', 'share.zoom', ...(simple && hasArm(vehicle) ? [] : ['share.cab'] as const), 'share.recover', 'share.mute', 'share.tune', 'share.mode', 'share.hide', 'share.menu'];
+      const tips: Key[] = simple ? [`easy.${vehicle}`] : hasArm(vehicle) ? [`tip.${vehicle}`, 'tip.shift'] : [`tip.${vehicle}`];
       if (mode !== this.mode) this.foot.innerHTML = [...tips, ...shared].map((k) => `<span>${t(k)}</span>`).join('');
       this.mode = mode;
       this.foot.querySelector('.shift')?.classList.toggle('on', driving);

@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
 import type { Params } from '../config/params';
-import { ExcavatorCab } from './excavatorCab';
+import { ExcavatorCab, type Gauge } from './excavatorCab';
 import { armPose, bucketProfile, type ExcavatorState } from '../sim/excavator';
 import { Crawler, Ram, shadows, surfaces, type Skin } from './machineFittings';
 import { SoilLoad } from './soilLoad';
 import { block, Hoses, inset, Kit, pipe, rod, slab, soften, tray } from './machineParts';
 import { setBeam, type P2 } from './parts';
 
+/** 挖土機。前端可換成別的工具(見 BreakerModel),底盤、上車身與手臂相同。 */
 export class ExcavatorModel {
   readonly root = new THREE.Group();
   /** 駕駛艙鏡頭位置 */
@@ -14,8 +15,8 @@ export class ExcavatorModel {
   private upper = new THREE.Group();
   private boom = new THREE.Group();
   private stick = new THREE.Group();
-  private bucket = new THREE.Group();
-  /** 斗內的土 */ private soil: SoilLoad;
+  /** 鏟斗,或換裝的工具 */ protected bucket = new THREE.Group();
+  /** 斗內的土 */ private soil: SoilLoad | null = null;
   private tracks: Crawler;
   private cyl: { boom: Ram[]; stick: Ram; bucket: Ram };
   private rocker = new THREE.Group();
@@ -24,15 +25,11 @@ export class ExcavatorModel {
   /** 坐進去才顯示的內裝 */ readonly interior: ExcavatorCab;
   private hoses: { base: Hoses; elbow: Hoses };
 
-  constructor(private cfg: Params['excavator'], private dig: Params['dig']) {
+  constructor(protected cfg: Params['excavator'], private dig: Params['dig'], gauge?: Gauge) {
     const s = surfaces({ body: [1.75, 1.2], cab: [0.42, -0.25] });
     this.tracks = new Crawler({ x: cfg.trackGauge / 2, half: 1.65, radius: 0.42, width: 0.6, shoes: 44, grousers: 3 }, s);
     this.chassis(s); this.house(s); this.cab(s); this.arms(s);
-    const W = cfg.bucketWidth;
-    this.scoop(s, W);
-    // 斗內的土:填滿斗殼、頂面略微隆起,依載量縮放
-    this.soil = new SoilLoad({ exposed: [[0.05, 0.1], [0.08, 0.02], [0.4, -0.2], [0.75, -0.27], [1.1, -0.17], [1.38, 0]], back: [[0.05, 0.28], [0.32, 0.54], [0.74, 0.64], [1.1, 0.44], [1.38, 0]], width: W - 0.14, shoulder: 0.62, clods: 150 });
-    this.bucket.add(this.soil);
+    this.front(s);
 
     this.cyl = { boom: [new Ram(1.7, 0.12, s), new Ram(1.7, 0.12, s)], stick: new Ram(1.9, 0.12, s), bucket: new Ram(1.45, 0.1, s) };
     const bars = new Kit();
@@ -46,10 +43,19 @@ export class ExcavatorModel {
     this.upper.add(this.cabShell, this.eye, this.boom, this.stick, this.bucket, ...this.cyl.boom.map((c) => c.group),
       this.cyl.stick.group, this.cyl.bucket.group, this.rocker, this.link, this.hoses.base.mesh, this.hoses.elbow.mesh);
     shadows(this.root, s);
-    this.interior = new ExcavatorCab(cfg, dig);
+    this.interior = new ExcavatorCab(cfg, dig, gauge);
     this.interior.group.position.copy(this.cabShell.position); this.interior.group.visible = false;
     this.eye.position.copy(this.cabShell.position).add(this.interior.eye);
     this.upper.add(this.interior.group);
+  }
+
+  /** 小臂前端的工具 */
+  protected front(s: Skin) {
+    const W = this.cfg.bucketWidth;
+    this.scoop(s, W);
+    // 斗內的土:填滿斗殼、頂面略微隆起,依載量縮放
+    this.soil = new SoilLoad({ exposed: [[0.05, 0.1], [0.08, 0.02], [0.4, -0.2], [0.75, -0.27], [1.1, -0.17], [1.38, 0]], back: [[0.05, 0.28], [0.32, 0.54], [0.74, 0.64], [1.1, 0.44], [1.38, 0]], width: W - 0.14, shoulder: 0.62, clods: 150 });
+    this.bucket.add(this.soil);
   }
 
   /** 底盤:中央座、連到兩側履帶架的斜腿、迴轉齒環 */
@@ -221,6 +227,11 @@ export class ExcavatorModel {
   /** 駕駛艙視角時,外部艙殼換成內裝 */
   setInterior(inside: boolean) { this.cabShell.visible = !inside; this.interior.group.visible = inside; }
 
+  /** 目前姿勢下,o 上一點在上車身座標的位置 */
+  protected on(o: THREE.Object3D, u: number, v: number, x = 0) { return new THREE.Vector3(x, v, u).applyMatrix4(o.matrix); }
+  protected get armEnd() { return this.stick; }
+  protected get turret() { return this.upper; }
+
   update(s: ExcavatorState) {
     const cfg = this.cfg;
     this.root.position.set(s.x, s.y, s.z);
@@ -234,8 +245,8 @@ export class ExcavatorModel {
     place(this.boom, cfg.boomPivot, pose.boomAngle);
     place(this.stick, pose.stickPivot, pose.stickAngle);
     place(this.bucket, pose.bucketPivot, pose.bucketAngle);
-    this.soil.set(fill, s.mix, pose.bucketAngle + s.pitch * Math.cos(s.swing));
-    const on = (o: THREE.Object3D, u: number, v: number, x = 0) => new THREE.Vector3(x, v, u).applyMatrix4(o.matrix);
+    this.soil?.set(fill, s.mix, pose.bucketAngle + s.pitch * Math.cos(s.swing));
+    const on = this.on;
 
     this.cyl.boom.forEach((c, i) => {
       const x = i ? 0.32 : -0.32;

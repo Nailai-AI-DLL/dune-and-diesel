@@ -12,7 +12,9 @@ import { TruckModel } from '../src/render/truckModel';
 import { bladeEdge, createDozer } from '../src/sim/dozer';
 import { armPose, bucketLip, createExcavator } from '../src/sim/excavator';
 import { createLoader, loaderLip } from '../src/sim/loader';
+import { BreakerModel } from '../src/render/breakerModel';
 import { TankerModel } from '../src/render/tankerModel';
+import { chiselTip, createBreaker } from '../src/sim/breaker';
 import { createTanker } from '../src/sim/tanker';
 import { createGrader, moldboardEdge } from '../src/sim/grader';
 import { createRoller, drumContact } from '../src/sim/roller';
@@ -80,6 +82,29 @@ describe('挖土機外觀', () => {
     let tris = 0;
     for (const m of list) { const g = m.geometry; tris += ((g.index?.count ?? g.attributes.position.count) / 3) * (m instanceof THREE.InstancedMesh ? m.count : 1); }
     expect(list.length).toBeLessThan(80); expect(tris).toBeLessThan(145000);
+  });
+});
+
+describe('破碎錘外觀', () => {
+  const make = () => { const model = new BreakerModel(params.breaker, params.dig), s = { ...createBreaker(params.breaker), x: 0, z: 0, heading: 0 }; model.interior.group.removeFromParent(); model.update(s); return { model, s }; };
+  const lowest = (root: THREE.Object3D) => { const v = new THREE.Vector3(), best = new THREE.Vector3(0, 99, 0); root.updateWorldMatrix(true, true); for (const m of meshes(root)) { if (m instanceof THREE.InstancedMesh) continue; const p = m.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); if (v.y < best.y) best.copy(v); } } return best; };
+  it('鋼釺尖端就在模擬的敲擊點,任何姿勢都是;敲擊時會縮回再打出', () => {
+    const { model, s } = make(), cfg = params.breaker;
+    for (const [boom, stick] of [[0.4, 1.2], [0.7, 1.7], [0.2, 0.9]]) for (const swing of [0, 1.5]) {
+      Object.assign(s, { boom, stick, swing }); s.bucket = Math.PI / 2 + (boom - stick); model.update(s); model.root.updateMatrixWorld(true);
+      const tip = chiselTip(s, cfg), low = lowest(model['bucket']); expect(Math.hypot(low.x - tip.x, low.y - tip.y, low.z - tip.z)).toBeLessThan(0.03);
+    }
+    const rest = lowest(model['bucket']).y; Object.assign(s, { power: 1, touching: true, strokes: 3 }); model.update(s); model.root.updateMatrixWorld(true); expect(lowest(model['bucket']).y - rest).toBeGreaterThan(0.05);
+    s.strokes = 3.25; model.update(s); model.root.updateMatrixWorld(true); expect(lowest(model['bucket']).y).toBeCloseTo(rest, 3);
+  });
+  it('沒有懸空的零件;網格與三角形有上限;油管在各姿勢都是有限值', () => {
+    const { model, s } = make(), { limits } = params.breaker; 
+    // 機身與挖土機共用,只看多出來的;挖土機的駕駛艙座椅等另由外殼遮住
+    const base = new ExcavatorModel(params.excavator, params.dig); base.interior.group.removeFromParent(); base.update({ ...createExcavator(params.excavator), x: 0, z: 0, heading: 0 });
+    const known = loose(base.root, 99); expect(loose(model.root, 99).filter((v) => !known.includes(v))).toEqual([]);
+    let tris = 0; const list = meshes(model.root); for (const m of list) tris += ((m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3) * (m instanceof THREE.InstancedMesh ? m.count : 1);
+    expect(list.length).toBeLessThan(80); expect(tris).toBeLessThan(145000);
+    for (const b of [limits.bucket.min, 0, limits.bucket.max]) for (const k of [limits.stick.min, limits.stick.max]) { Object.assign(s, { bucket: b, stick: k }); model.update(s); for (const m of meshes(model.root)) if (m instanceof THREE.InstancedMesh) expect(Array.from(m.instanceMatrix.array).every(Number.isFinite)).toBe(true); }
   });
 });
 

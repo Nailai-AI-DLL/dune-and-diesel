@@ -4,8 +4,8 @@ import { mix } from './mix';
 
 /** 聲源相對鏡頭:左右 -1 到 1,音量隨距離遞減 */
 export interface Place { pan: number; near: number }
-const ENGINES = ['digger', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker'] as const;
-/** 七台機具的引擎、目前駕駛的機具(液壓、履帶、輪胎),以及切土、落地、滑落的地點 */
+const ENGINES = ['digger', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker'] as const;
+/** 八台機具的引擎、目前駕駛的機具(液壓、履帶、輪胎),以及切土、落地、滑落的地點 */
 export type Places = Record<(typeof ENGINES)[number] | 'active' | 'cut' | 'land' | 'slide', Place>;
 
 function noise(ctx: BaseAudioContext, brown: boolean) {
@@ -31,6 +31,7 @@ export class SoundGraph {
   private engines: Record<(typeof ENGINES)[number], { set(pitch: number, level: number, bright: number): void }>;
   private drum: { tone: OscillatorNode; level: GainNode }; private whine: OscillatorNode; private oil: BiquadFilterNode;
   private gains: Record<'hydraulics' | 'dig' | 'grit' | 'land' | 'bed' | 'slide' | 'press' | 'spray' | 'tracks' | 'wheels', GainNode>;
+  /** 破碎錘的三個聲部:撞擊的低音、石頭碎裂的雜音、鋼釺的餘音 */ private hammer: { thump: GainNode; crack: GainNode; ring: GainNode; pitch: OscillatorNode };
   private phase = 0;
 
   constructor(private ctx: BaseAudioContext) {
@@ -55,7 +56,7 @@ export class SoundGraph {
       gain.connect(pan).connect(this.muffle);
       return { gain, pan };
     };
-    this.sides = { digger: side(), truck: side(), dozer: side(), loader: side(), roller: side(), grader: side(), tanker: side(), active: side(), cut: side(), land: side(), slide: side() };
+    this.sides = { digger: side(), truck: side(), dozer: side(), loader: side(), roller: side(), grader: side(), tanker: side(), breaker: side(), active: side(), cut: side(), land: side(), slide: side() };
     this.engines = Object.fromEntries(ENGINES.map((k) => [k, this.engine(brown, this.sides[k].gain)])) as typeof this.engines;
 
     const voice = (buffer: AudioBuffer, out: AudioNode, ...filters: BiquadFilterNode[]) => {
@@ -87,6 +88,11 @@ export class SoundGraph {
     this.loop(white).connect(rattle).connect(pulse).connect(clank).connect(level);
     level.connect(this.sides.roller.gain); tone.start();
     this.drum = { tone, level };
+    // 破碎錘:每敲一下各聲部同時響起,再以不同速度消失
+    const beat = this.sides.breaker.gain, hush = (node: AudioNode) => { const g = ctx.createGain(); g.gain.value = 0; node.connect(g).connect(beat); return g; };
+    const low = ctx.createOscillator(), bell = ctx.createGain(); low.type = 'sine'; low.frequency.value = 70; low.start();
+    for (const [f, v] of [[1180, 0.5], [1790, 0.32], [2930, 0.18]]) { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.value = v; o.connect(g).connect(bell); o.start(); }
+    this.hammer = { thump: hush(low), crack: hush(this.loop(white).connect(this.filter('bandpass', 1700, 0.8))), ring: hush(bell), pitch: low };
     this.whine = ctx.createOscillator();
     this.whine.type = 'triangle';
     const quiet = ctx.createGain();
@@ -127,6 +133,13 @@ export class SoundGraph {
   }
   private to(p: AudioParam, v: number, tau: number) { p.setTargetAtTime(v, this.ctx.currentTime, tau); }
 
+  /** 敲一下;ring 為 0–1,越硬金屬聲越多 */
+  private strike(level: number, ring: number) {
+    const now = this.ctx.currentTime, hit = (g: GainNode, v: number, tau: number) => { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(v, now, 0.0015); g.gain.setTargetAtTime(0, now + 0.007, tau); };
+    hit(this.hammer.thump, level * 1.1, 0.032); hit(this.hammer.crack, level * (1.1 - 0.3 * ring), 0.016); hit(this.hammer.ring, level * 0.3 * ring, 0.028);
+    const f = this.hammer.pitch.frequency; f.cancelScheduledValues(now); f.setTargetAtTime(130, now, 0.001); f.setTargetAtTime(62, now + 0.005, 0.02);
+  }
+
   /** 每幀呼叫。土聲每次帶一點隨機起伏,聽起來是顆粒而不是持續的沙沙聲。 */
   apply(f: Feel, audio: Params['audio'], where: Places, inside: boolean, dt: number) {
     const m = mix(f, audio), g = this.gains, grain = () => 0.35 + Math.random() * 1.1;
@@ -137,6 +150,7 @@ export class SoundGraph {
       this.to(this.sides[k].gain.gain, where[k].near, 0.1);
       this.to(this.sides[k].pan.pan, where[k].pan, 0.1);
     }
+    if (f.hits > 0) this.strike(m.strike.level * (0.9 + Math.random() * 0.2), m.strike.ring);
     this.to(this.drum.tone.frequency, m.buzz.pitch, 0.1);
     this.to(this.drum.level.gain, m.buzz.level, 0.08);
     this.to(this.whine.frequency, m.hydraulics.pitch, 0.06);
@@ -150,7 +164,7 @@ export class SoundGraph {
     this.to(g.press.gain, m.press * grain(), 0.05);
     this.to(g.spray.gain, m.spray * (0.9 + Math.random() * 0.2), 0.08);
     // 履帶板逐片著地的節奏
-    this.phase += (Math.max(f.tracks, f.dozerSpeed) / 0.2) * dt * Math.PI * 2;
+    this.phase += (Math.max(f.tracks, f.dozerSpeed, f.breakerSpeed) / 0.2) * dt * Math.PI * 2;
     this.to(g.tracks.gain, m.tracks * (0.25 + 0.75 * Math.max(0, Math.sin(this.phase)) ** 3), 0.012);
     this.to(g.wheels.gain, m.wheels, 0.1);
     this.to(this.muffle.frequency, inside ? 2200 : 16000, 0.15);

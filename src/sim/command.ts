@@ -45,3 +45,6 @@ export interface TankerCommand {
 export const idleTankerCommand = (): TankerCommand => ({ drive: 0, steer: 0, spray: 0 });
 export const idleCommand = (): ExcavatorCommand =>
   ({ stick: 0, swing: 0, boom: 0, bucket: 0, drive: 0, turn: 0 });
+/** 破碎錘:底盤與手臂和挖土機相同 */
+export interface BreakerCommand extends ExcavatorCommand { /** 1 為敲擊 */ hit: number }
+export const idleBreakerCommand = (): BreakerCommand => ({ ...idleCommand(), hit: 0 });

@@ -141,6 +141,25 @@ export const params = {
     maxSteer: 34 * deg, steerRate: 70 * deg, steerFade: 6,
     maxSlope: 20 * deg, maxRough: 0.5, settleRate: 8, edgeMargin: 5,
   },
+  breaker: {
+    /** 正對岩石露頭,不在任何機具的正前方 */ start: { x: 21, z: 4, heading: 0 },
+    /** 底盤、大臂、小臂與挖土機相同;bucket 各欄指破碎錘,長度量到鋼釺尖 */
+    boomPivot: { r: 0.1, y: 1.9 }, boomLength: 5.7, stickLength: 2.9, bucketLength: 2.2, bucketWidth: 0.56,
+    trackGauge: 2.4, bodyRadius: 2.4, bodyHeight: 3,
+    limits: { boom: { min: -40 * deg, max: 60 * deg }, stick: { min: 30 * deg, max: 145 * deg }, bucket: { min: -30 * deg, max: 110 * deg } },
+    speed: { swing: 50 * deg, boom: 30 * deg, stick: 40 * deg, bucket: 60 * deg, drive: 5 / 3.6, turn: 30 * deg },
+    maxSlope: 30 * deg, slopeEase: 8 * deg, settleRate: 8, trackHalfLength: 1.65, halfLength: 1.65, halfTrack: 1.2,
+    clearRadius: 2.9, bucketRadius: 0.4,
+    ramp: { start: 0.25, stop: 0.15, driveStart: 0.5, driveStop: 0.3 },
+    initial: { boom: 38 * deg, stick: 95 * deg, bucket: 33 * deg },
+    hammer: {
+      /** 每秒敲幾下 */ rate: 8, /** 敲擊力道升降的秒數 */ spin: 0.12,
+      /** 敲碎一處要幾秒:岩石、碎石層、硬土、沙 */ rock: 1.5, gravel: 0.6, soil: 0.35, sand: 0.15,
+      /** 一次敲碎的半徑與中央深度 */ radius: 0.9, depth: 0.45,
+      /** 鋼釺離地多近算頂住;多近時按著敲擊會自動往下壓 */ touch: 0.08, follow: 0.7,
+      /** 鋼釺最多偏離垂直多少還敲得動 */ lean: 60 * deg,
+    },
+  },
   /** 場外卸土區:倒在此處的土會慢慢消失。inset 為離地圖邊緣的距離 */
   zone: { size: 20, inset: 10, /** 每秒沉降公尺 */ sinkRate: 0.08 },
   recover: {
@@ -154,7 +173,7 @@ export const params = {
   },
   soil: {
     /** 格子大小(公尺) */ cell: 0.25,
-    /** 原地面以下多深是挖不動的岩盤 */ bedrock: 12,
+    /** 地面以下多深是挖不動的岩盤;要用破碎錘敲碎才能再往下 */ bedrock: 12, /** 破碎錘最深敲到這裡 */ deepest: 18,
     /** 地圖最外圈不可挖的寬度 */ border: 1,
     /** 硬土挖起後的膨脹係數 */ swell: 1.25,
     looseSlope: 35 * deg, hardSlope: 65 * deg,

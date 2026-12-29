@@ -1,7 +1,10 @@
-/** 土質:0 鬆沙、1 硬土、2 碎石。鬆土以 0–2 的連續值記錄混合比例。 */
-export const SAND = 0, SOIL = 1, GRAVEL = 2;
+/** 土質:0 鬆沙、1 硬土、2 碎石、3 岩石。鬆土以 0–3 的連續值記錄混合比例。 */
+export const SAND = 0, SOIL = 1, GRAVEL = 2, ROCK = 3;
 /** 開場地形。sand、gravel 為鬆沙底部與碎石頂部離原地面的深度(公尺)。 */
-export interface Land { height(x: number, z: number): number; sand(x: number, z: number): number; gravel(x: number, z: number): number }
+export interface Land { height(x: number, z: number): number; sand(x: number, z: number): number; gravel(x: number, z: number): number; /** 岩石頂面離原地面的深度,0 為露出地表;沒有岩石的地方為 Infinity */ rock?(x: number, z: number): number }
+
+/** 露出地表的岩石:中心與半徑(公尺) */
+export const OUTCROP = { x: 21, z: 19, rx: 6, rz: 4.8 };
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (a: number, b: number, v: number) => { const t = clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -15,7 +18,7 @@ function noise(x: number, z: number, seed: number) {
 
 /**
  * 沙漠邊緣的固定地圖:中央起步區、卸土區與兩者間的通道是平地,四周為沙丘與土丘。
- * zone 為卸土區。
+ * zone 為卸土區。東北側的緩坡上露出一塊岩石,往外沒入沙土下;地面高度不受它影響。
  */
 export function desertLand(size: number, zone: { x: number; z: number; half: number }): Land {
   const mound = (x: number, z: number, cx: number, cz: number, h: number, rx: number, rz: number) => {
@@ -35,5 +38,13 @@ export function desertLand(size: number, zone: { x: number; z: number; half: num
     return open * rim * (rolling + big);
   };
   const sand = (x: number, z: number) => 0.45 + 0.7 * noise(x / 18, z / 18, 3) + 0.2 * Math.min(5, height(x, z));
-  return { height, sand, gravel: (x, z) => sand(x, z) + 1.6 + 1.6 * noise(x / 22, z / 22, 4) };
+  const rock = (x: number, z: number) => {
+    const { rx, rz } = OUTCROP, u = x - OUTCROP.x, v = z - OUTCROP.z;
+    if (Math.hypot(u, v) > 20) return Infinity;
+    // 邊緣不規則,中間偶有積沙的凹處;露頭以外以陡坡往下沒入
+    const d = Math.hypot(u / rx, v / rz) + 0.5 * (noise(x / 3.1, z / 3.1, 6) - 0.5) + 0.4 * (noise(x / 1.7 + 0.37, z / 1.7 + 0.61, 7) - 0.5);
+    if (d < 1) return Math.max(0, 0.6 * (noise(x / 2.3, z / 2.3, 8) - 0.8));
+    return (d - 1) * Math.min(rx, rz) * 1.8;
+  };
+  return { height, sand, gravel: (x, z) => sand(x, z) + 1.6 + 1.6 * noise(x / 22, z / 22, 4), rock };
 }

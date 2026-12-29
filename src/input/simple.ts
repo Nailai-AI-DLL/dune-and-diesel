@@ -10,7 +10,7 @@ import { dozerCommand, graderCommand, loaderCommand, rollerCommand, tankerComman
 /** 滑鼠簡易模式:滑鼠指位置、左鍵工作、右鍵或空白鍵倒土、WASD 開車。只產生一般操作指令,不改變機具能力。 */
 export interface Aim extends Vec3 { /** 指著卡車車斗 */ truck: boolean }
 export interface Buttons { work: boolean; dump: boolean }
-interface World extends Fleet { p: Params; terrain: DeformableTerrain }
+export interface World extends Fleet { p: Params; terrain: DeformableTerrain }
 
 /** 從鏡頭往游標方向找到第一個碰到的地面或卡車;指到卡車時對準車斗中央。 */
 export function findAim(w: World, from: Vec3, dir: Vec3, far = 160): Aim | null {
@@ -45,9 +45,9 @@ export function reach(cfg: Cfg, r: number, y: number) {
   return { stick: fold, boom: clamp(Math.atan2(dy, dr) + Math.atan2(b * Math.sin(fold), a + b * Math.cos(fold)), boom.min, boom.max) };
 }
 
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** 比例控制:離目標越近越慢 */
-const toward = (now: number, goal: number, gain = 6) => { const e = (goal - now) * gain; return Math.abs(e) < 0.01 ? 0 : clamp(e, -1, 1); };
+export const toward = (now: number, goal: number, gain = 6) => { const e = (goal - now) * gain; return Math.abs(e) < 0.01 ? 0 : clamp(e, -1, 1); };
 /** 鏟斗絕對角度:準備切土、開口朝上載土、倒土 */
 const READY = -1.15, CARRY = -Math.PI, DUMP = -0.35;
 /** 空斗待命:手臂抬高、鏟斗微收,看得出還沒要挖 */
@@ -80,8 +80,8 @@ export class MouseArm {
   takeFailure() { const f = this.failed; this.failed = false; return f; }
   private go(p: MouseArm['phase']) { this.phase = p; this.time = 0; this.pouring = false; }
 
-  /** 點一下就自動挖一斗。鏟斗已滿時不動作並回傳 'full';那裡停著機具時回傳 'blocked'。 */
-  dig(w: World, aim: Aim | null): 'full' | 'blocked' | void {
+  /** 點一下就自動挖一斗。鏟斗已滿時不動作並回傳 'full';那裡停著機具時回傳 'blocked';是還沒敲碎的岩石時回傳 'rock'。 */
+  dig(w: World, aim: Aim | null): 'full' | 'blocked' | 'rock' | void {
     if (!aim || aim.truck) return;
     // 已經下斗就挖完這一斗,連點不會重來
     if (this.phase === 'lower' || this.phase === 'pull' || this.phase === 'lift') return;
@@ -90,7 +90,9 @@ export class MouseArm {
     const q = worldToBody(w.excavator, aim);
     if (Math.hypot(q.w, q.r) < 1.5) return; // 點在自己車上
     const spot = this.within(w, aim, NEAR);
-    if ([w.dozer, w.loader, w.roller, w.grader, w.tanker, w.truck].some((o) => Math.hypot(o.x - spot.x, o.z - spot.z) < 2.5)) return 'blocked';
+    if ([w.dozer, w.loader, w.roller, w.grader, w.tanker, w.breaker, w.truck].some((o) => Math.hypot(o.x - spot.x, o.z - spot.z) < 2.5)) return 'blocked';
+    // 岩石上只有薄薄一層土時挖不到東西
+    if (w.terrain.topAt(spot.x, spot.z) - w.terrain.rockAt(spot.x, spot.z) < 0.5) return 'rock';
     this.spot = spot; this.surface = this.spot.y;
     const t = worldToBody(w.excavator, this.spot), d = Math.hypot(t.w, t.r);
     this.profile = Array.from({ length: Math.ceil(d * 4) + 5 }, (_, i) => { const at = toWorld({ ...w.excavator, swing: 0 }, t.w * i / 4 / d, 0, t.r * i / 4 / d); return w.terrain.heightAt(at.x, at.z); });

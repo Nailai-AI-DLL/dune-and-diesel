@@ -101,11 +101,11 @@ function groundPenetration(s: ExcavatorState, p: Params, terrain: Terrain): numb
   eachContact(s, p.excavator, (x, y, z) => { worst = Math.max(worst, terrain.hardAt(x, z) - y); });
   return worst - p.dig.backTolerance;
 }
-/** 鏟斗低於岩盤面的深度。 */
-function rockPenetration(s: ExcavatorState, p: Params): number {
-  let lowest = Infinity;
-  eachContact(s, p.excavator, (_x, y) => { lowest = Math.min(lowest, y); });
-  return -p.soil.bedrock - lowest;
+/** 鏟斗低於岩石面的深度。 */
+function rockPenetration(s: ExcavatorState, p: Params, terrain: Terrain): number {
+  let worst = -Infinity;
+  eachContact(s, p.excavator, (x, y, z) => { worst = Math.max(worst, terrain.rockAt(x, z) - y); });
+  return worst;
 }
 /** 鏟斗侵入自己車身的深度。 */
 function bodyPenetration(s: ExcavatorState, cfg: Cfg): number {
@@ -133,9 +133,15 @@ export const penetration = (s: ExcavatorState, p: Params, terrain: Terrain): num
 export function stepExcavator(
   s: ExcavatorState, cmd: ExcavatorCommand, p: Params, terrain: Terrain, dt: number, sweep?: SweepLip, contacts: Contacts = () => [],
 ): void {
-  const cfg = p.excavator;
+  stepCarrier(s, cmd, p.excavator, p, terrain, dt, (set, stop, rockSlack = 0.15) => tryMove(s, p, terrain, set, stop, contacts, sweep, rockSlack));
+  if (sweep) skimRock(s, p, terrain, dt);
+}
+
+/** 嘗試一個動作,被擋住時停在接觸點並呼叫 stop;rockSlack 為可略微壓入岩石的深度 */
+export type Move = (set: (f: number) => void, stop: () => void, rockSlack?: number) => void;
+/** 履帶底盤與手臂的一步,挖土機與破碎錘共用;前端裝什麼、碰到什麼會停由 move 決定。 */
+export function stepCarrier(s: ExcavatorState, cmd: ExcavatorCommand, cfg: Cfg, p: Params, terrain: Terrain, dt: number, move: Move): void {
   const { speed, ramp, limits } = cfg;
-  const move = (set: (f: number) => void, stop: () => void, rockSlack = 0.15) => tryMove(s, p, terrain, set, stop, contacts, sweep, rockSlack);
 
   // 履帶轉向與行走
   const driveDecel = speed.drive / ramp.driveStop;
@@ -196,20 +202,19 @@ export function stepExcavator(
     // 大臂往下直接被岩盤擋住;其他動作可略微壓入,再由下面的微抬修正
     move((f) => { s[joint] = a0 + d * f; }, () => { s.vel[joint] = 0; }, joint === 'boom' ? 0 : undefined);
   }
-  if (sweep) skimRock(s, p, dt);
 }
 
 /** 隱形輔助:鏟斗碰到岩盤時大臂自動微抬,讓鏟斗貼著岩盤滑過,而不是卡住。 */
-function skimRock(s: ExcavatorState, p: Params, dt: number): void {
+function skimRock(s: ExcavatorState, p: Params, terrain: Terrain, dt: number): void {
   const cfg = p.excavator, start = s.boom;
-  if (rockPenetration(s, p) <= 0) return;
+  if (rockPenetration(s, p, terrain) <= 0) return;
   const body0 = Math.max(0, bodyPenetration(s, cfg)) + 1e-6;
   const max = Math.min(cfg.limits.boom.max - start, cfg.speed.boom * dt);
   let lo = 0, hi = 1;
   for (let i = 0; i < 10; i++) {
     const mid = (lo + hi) / 2;
     s.boom = start + max * mid;
-    if (rockPenetration(s, p) > 0) lo = mid; else hi = mid;
+    if (rockPenetration(s, p, terrain) > 0) lo = mid; else hi = mid;
   }
   s.boom = start + max * hi;
   if (bodyPenetration(s, cfg) > body0) s.boom = start;
@@ -228,7 +233,7 @@ function tryMove(
   // 鏟斗夾在自己車身與坑壁之間時,坑壁不擋,否則兩邊都動不了;壓到的硬土由工地壓碎
   const ground0 = wedged(s, cfg) ? Infinity : Math.max(0, groundPenetration(s, p, terrain)) + 1e-6;
   const body0 = Math.max(0, bodyPenetration(s, cfg)) + 1e-6;
-  const rock0 = Math.max(rockSlack, rockPenetration(s, p)) + 1e-6;
+  const rock0 = Math.max(rockSlack, rockPenetration(s, p, terrain)) + 1e-6;
   const near0 = contacts().map((v) => Math.max(0, v) + 1e-6);
   set(1);
   let to = bucketLines(s, cfg);
@@ -241,7 +246,7 @@ function tryMove(
     && to.every((l) => [l.left, l.right].every((q) => terrain.diggable(q.x, q.z)));
   const blocked = () => (!cutting && groundPenetration(s, p, terrain) > ground0) || bodyPenetration(s, cfg) > body0
     // 岩盤只擋往更深的動作,切土照常
-    || (cutting && rockPenetration(s, p) > rock0)
+    || (cutting && rockPenetration(s, p, terrain) > rock0)
     || contacts().some((v, i) => v > near0[i]);
   if (blocked()) {
     let lo = 0, hi = 1;

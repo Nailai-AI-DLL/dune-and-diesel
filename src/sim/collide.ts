@@ -1,6 +1,7 @@
 import type { Params } from '../config/params';
 import type { Pose, Vec3 } from './chassis';
 import type { DozerState } from './dozer';
+import { hammerCenters, type BreakerState } from './breaker';
 import { bucketCenter, type ExcavatorState } from './excavator';
 import type { GraderState } from './grader';
 import type { TankerState } from './tanker';
@@ -8,9 +9,12 @@ import { rollerFront, type RollerState } from './roller';
 import { loaderSpheres, type LoaderState } from './loader';
 import { footprintPenetration, truckPenetration, type TruckState } from './truck';
 
-export interface Fleet { excavator: ExcavatorState; truck: TruckState; dozer: DozerState; loader: LoaderState; roller: RollerState; grader: GraderState; tanker: TankerState }
+export interface Fleet { excavator: ExcavatorState; truck: TruckState; dozer: DozerState; loader: LoaderState; roller: RollerState; grader: GraderState; tanker: TankerState; breaker: BreakerState }
 export type VehicleName = keyof Fleet;
-export const VEHICLES: readonly VehicleName[] = ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker'];
+export const VEHICLES: readonly VehicleName[] = ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker'];
+
+/** 上車身會迴轉、裝有手臂的機具 */
+export const hasArm = (v: VehicleName): v is 'excavator' | 'breaker' => v === 'excavator' || v === 'breaker';
 
 interface Disc { x: number; z: number; radius: number; top: number }
 interface Ball { at: Vec3; radius: number }
@@ -22,11 +26,12 @@ const spread = (s: Pose, cfg: { discs: readonly { r: number; w: number; radius: 
 };
 /** 車身以直立圓柱表示;卡車另用方框 */
 const discs = (name: Exclude<VehicleName, 'truck'>, f: Fleet, p: Params): Disc[] =>
-  name === 'excavator' ? [{ x: f.excavator.x, z: f.excavator.z, radius: p.excavator.clearRadius, top: f.excavator.y + p.excavator.bodyHeight }] 
+  hasArm(name) ? [{ x: f[name].x, z: f[name].z, radius: p[name].clearRadius, top: f[name].y + p[name].bodyHeight }]
     : name === 'roller' ? [...spread(f.roller, p.roller), ...spread(rollerFront(f.roller, p.roller), p.roller.front)] : spread(f[name], p[name]);
 /** 可動的鏟斗以圓球表示 */
 const balls = (name: VehicleName, f: Fleet, p: Params): Ball[] =>
   name === 'excavator' ? [{ at: bucketCenter(f.excavator, p.excavator), radius: p.excavator.bucketRadius }]
+    : name === 'breaker' ? hammerCenters(f.breaker, p.breaker).map((at) => ({ at, radius: p.breaker.bucketRadius }))
     : name === 'loader' ? loaderSpheres(f.loader, p.loader).map((at) => ({ at, radius: p.loader.bucket.radius })) : [];
 
 const discDisc = (a: Disc[], b: Disc[]) => Math.max(...a.flatMap((i) => b.map((j) => i.radius + j.radius - Math.hypot(i.x - j.x, i.z - j.z))));
