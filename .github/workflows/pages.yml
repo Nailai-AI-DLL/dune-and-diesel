@@ -1,0 +1,36 @@
+# 每次推到 main 就測試、打包並發佈試玩版到 GitHub Pages
+name: 發佈試玩版
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # 雲端機器較慢,放寬單項測試的時限
+      - run: npx vitest run --testTimeout=60000
+      # 網址在 /dune-and-diesel/ 底下,資源要用相對路徑
+      - run: npm run build -- --base=./
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v5

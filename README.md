@@ -1,5 +1,7 @@
 # Dune & Diesel
 
+**試玩:https://nailai-ai-dll.github.io/dune-and-diesel/**(桌機瀏覽器,需要鍵盤與滑鼠)
+
 瀏覽器即時 3D 舒壓挖土沙盒。目前進度:四台機具與地形的手感已由 Cooper 定案;M5 滑鼠簡易模式已由 Cooper 試玩確認;畫面(光線、地面、都市遠景、塵土、機具外觀、四台駕駛艙)已由 Cooper 定案;完整效能實測已完成,目前場地達標(見 `docs/reports/2026-12-28-效能實測.md`);正式版土地大小由 Cooper 定案為 128 公尺;挖過的地形會自動保存,下次打開接著挖(存在這個瀏覽器裡);已加入首頁、選機具、暫停、設定、拍照模式與五種語言(預設英文)。
 Esc 開選單;按 1–4 換挖土機、卡車、推土機、裝載機;T 切換滑鼠簡易模式,P 開調參面板,M 靜音。
 
@@ -9,6 +11,7 @@ npm run dev      # 開發伺服器
 npm test         # 模擬與輸入測試
 npm run build    # 型別檢查 + 打包
 node scripts/savecheck.mjs   # 用真的 Chrome 檢查自動保存
+node scripts/playcheck.mjs <網址>   # 檢查已發佈的試玩版
 node scripts/menucheck.mjs   # 用真的 Chrome 走一遍流程並檢查五種語言的版面
 ```
 
