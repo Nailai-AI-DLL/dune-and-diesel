@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { abs, color, float, mix, mod, normalWorldGeometry, normalize, positionWorld, smoothstep, sin, step, vec3, vec4, cameraViewMatrix } from 'three/tsl';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { boxes, painted, scatter } from './city';
+import { boxes, painted, scatter } from './cityParts';
 import { EDGE } from './cityPlan';
 import { groundMaterial } from './groundMaterial';
 import { seeded } from './textures';

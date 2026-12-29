@@ -1,48 +1,24 @@
 import * as THREE from 'three/webgpu';
-import { abs, attribute, cameraViewMatrix, color, float, floor, fract, fwidth, hash, max, min, mix, mod, normalGeometry, positionGeometry, positionWorld, smoothstep, step, texture, uv, vec4 } from 'three/tsl';
+import { abs, cameraViewMatrix, color, float, fwidth, max, min, mix, mod, positionWorld, smoothstep, step, texture, vec4 } from 'three/tsl';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cityPlan, EDGE, verge, type Block } from './cityPlan';
+import { cityDetails } from './cityDetail';
+import { CityDetail } from './cityDetailMesh';
+import { boxes, car, paint, painted, scatter } from './cityParts';
+import { band, facade, plainFacade, type F } from './facade';
 import { SUN } from './sky';
 import { seeded, detailTextures } from './textures';
 
-type F = THREE.Node<'float'>;
-/** 重複圖樣中 lo–hi 之間為 1;看得太遠、格子比像素還小時改用平均值,不會閃爍 */
-const band = (t: F, lo: number, hi: number): F => {
-  const f = fract(t), w = fwidth(t).max(0.0001);
-  const sharp = smoothstep(float(lo).sub(w), float(lo).add(w), f).mul(float(1).sub(smoothstep(float(hi).sub(w), float(hi).add(w), f)));
-  return mix(sharp, float(hi - lo), smoothstep(0.25, 0.7, w));
-};
 const WALLS = [0xd8c8ab, 0xe6ddcb, 0xc4b193, 0xb7b2a8, 0xcfa987, 0xf0ebe0, 0xa79c8b, 0xddd0b8];
 
-function facade(round: boolean) {
-  const size = attribute<'vec3'>('size', 'vec3'), look = attribute<'vec3'>('look', 'vec3'), tint = attribute<'vec3'>('tint', 'vec3');
-  const p = positionGeometry, n = normalGeometry, style = look.x, seed = look.y, base = look.z;
-  const side = step(0.5, abs(n.x)), roof = step(0.5, abs(n.y));
-  const across: F = round ? uv().x.mul(size.x).mul(Math.PI) : mix(p.x.mul(size.x), p.z.mul(size.z), side);
-  const up = p.y.mul(size.y);
-  const is = (k: number) => step(k - 0.5, style).mul(float(1).sub(step(k + 0.5, style)));
-  const punched = is(0), curtain = is(1), ribbon = is(2);
-  const bay = across.div(punched.mul(3.3).add(curtain.mul(1.7)).add(ribbon.mul(6)).add(is(3).mul(5))).add(0.5), storey = up.div(3.5);
-  const glass = band(bay, 0.24, 0.76).mul(band(storey, 0.3, 0.78)).mul(punched)
-    .add(band(bay, 0.05, 0.95).mul(band(storey, 0.16, 0.97)).mul(curtain))
-    .add(band(bay, 0.03, 0.97).mul(band(storey, 0.34, 0.86)).mul(ribbon)).mul(float(1).sub(roof));
-  // 每扇窗深淺不同;太遠時收斂成平均
-  const many = smoothstep(0.3, 1, max(fwidth(bay), fwidth(storey)));
-  const each = mix(hash(floor(bay).add(floor(storey).mul(57)).add(floor(side.mul(2).add(n.x).add(n.z.mul(3))).mul(911)).add(floor(seed.mul(131)))), float(0.5), many);
-  const blind = step(0.8, each).mul(float(1).sub(curtain)).mul(float(1).sub(many));
-  const pane = mix(mix(color(0x26343d), color(0x51656f), each), mix(color(0x3d5b69), color(0x86a5af), each.mul(0.55).add(fract(seed).mul(0.45))), curtain);
-  const wall = tint.mul(mix(float(1), float(0.82), roof)).mul(mix(float(0.86), float(1), smoothstep(0, 9, up.add(base))));
-  const m = new THREE.MeshStandardNodeMaterial();
-  m.colorNode = mix(wall, mix(pane, color(0xb9ab93), blind.mul(0.8)), glass);
-  m.roughnessNode = mix(float(0.92), float(0.16), glass.mul(float(1).sub(blind)));
-  m.metalnessNode = glass.mul(float(1).sub(blind)).mul(mix(float(0.35), float(0.75), curtain));
-  return m;
-}
-
-function buildings(parts: Block[], round: boolean) {
-  const list = parts.filter((p) => p.round === round), g = round ? new THREE.CylinderGeometry(0.5, 0.5, 1, 28) : new THREE.BoxGeometry(1, 1, 1);
+/** 這個距離內的樓用完整牆面;更遠的隔著霾,窗戶只有幾個像素,看不出差別 */
+const RICH = 330;
+const reach = (b: Block) => Math.hypot(b.x, b.z) - Math.max(b.w, b.d) / 2;
+function buildings(parts: Block[], round: boolean, rich: boolean) {
+  // 由近到遠繪製,被擋住的牆面就不必再算
+  const list = parts.filter((p) => p.round === round && reach(p) < RICH === rich).sort((a, b) => reach(a) - reach(b)), g = round ? new THREE.CylinderGeometry(0.5, 0.5, 1, 28) : new THREE.BoxGeometry(1, 1, 1);
   g.translate(0, 0.5, 0);
-  const mesh = new THREE.InstancedMesh(g, facade(round), list.length), m = new THREE.Matrix4(), c = new THREE.Color();
+  const mesh = new THREE.InstancedMesh(g, rich ? facade(round) : plainFacade(round), list.length), m = new THREE.Matrix4(), c = new THREE.Color();
   const size = new Float32Array(list.length * 3), look = new Float32Array(list.length * 3), tint = new Float32Array(list.length * 3);
   list.forEach((b, i) => {
     mesh.setMatrixAt(i, m.makeScale(b.w, b.h, b.d).setPosition(b.x, b.y, b.z));
@@ -67,12 +43,12 @@ function streets(half: number, parts: Block[]) {
   };
   const ax = abs(p.x), az = abs(p.z), dx = nearest(ax, az), dz = nearest(az, ax), d = min(dx, dz), other = max(dx, dz);
   const w = fwidth(d).clamp(0.01, 4), R = EDGE.halfRoad, road = float(1).sub(smoothstep(float(R).sub(w), float(R).add(w), d));
-  const along = mix(p.x, p.z, step(dx, dz)), open = smoothstep(R + 0.5, R + 1, other);
+  const along = mix(p.x, p.z, step(dx, dz)), open = smoothstep(R + 6.9, R + 7.4, other);
   const line = (at: number): F => float(1).sub(smoothstep(float(0.07), float(0.07).add(w), abs(d.sub(at)))).mul(float(0.14).div(float(0.14).add(w)));
   const dash = band(along.div(9), 0, 0.4);
   const marks = line(0.22).add(line(R - 0.5)).add(line(R / 2).mul(dash)).mul(open).clamp(0, 1);
-  // 路口斑馬線
-  const cross = band(d.div(1.2), 0.25, 0.75).mul(step(R + 1, other)).mul(step(other, float(R + 4))).mul(step(d, float(R - 0.8)));
+  // 路口斑馬線,對齊行人走的位置(cityDetail.ts 的 walkers)
+  const cross = band(d.div(1.2), 0.25, 0.75).mul(step(R + 3.1, other)).mul(step(other, float(R + 6.5))).mul(step(d, float(R - 0.8)));
   const grain = texture(sand, p.xz.div(6)).b, dirt = texture(sand, p.xz.div(43)).b;
   const asphalt = mix(color(0x4b4a48), color(0x6b665e), dirt.mul(0.7).add(grain.mul(0.3)));
   const tiles = band(p.x.div(1.5), 0.03, 1).mul(band(p.z.div(1.5), 0.03, 1)).mul(0.14).add(0.86);
@@ -105,47 +81,24 @@ function streets(half: number, parts: Block[]) {
   return group;
 }
 
-const part = (w: number, h: number, d: number, x: number, y: number, z: number, tint: number, turn?: THREE.Euler) => {
-  const g = new THREE.BoxGeometry(w, h, d);
-  if (turn) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(turn));
-  g.translate(x, y, z);
-  return paint(g, tint);
-};
-export function paint(g: THREE.BufferGeometry, tint: number) {
-  const c = new THREE.Color(tint), a = new Float32Array(g.attributes.position.count * 3);
-  for (let i = 0; i < a.length; i += 3) c.toArray(a, i);
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  return g;
-}
-export const boxes = part;
-export const painted = (roughness = 0.75, metalness = 0.05) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness });
-
-/** 同一形狀放在多個位置 */
-export function scatter(g: THREE.BufferGeometry, material: THREE.Material, places: { x: number; z: number; y?: number; dir?: number; scale?: number; stretch?: number }[]) {
-  const mesh = new THREE.InstancedMesh(g, material, places.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-  places.forEach(({ x, y = 0, z, dir = 0, scale = 1, stretch = 1 }, i) => mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, dir), new THREE.Vector3(scale, scale * stretch, scale))));
-  mesh.frustumCulled = false;
-  return mesh;
-}
-
 /** 塔吊的塔身(高 1 公尺為單位會變形,故直接依高度建立) */
 function crane(h: number) {
   const yellow = 0xd9a22b, out: THREE.BufferGeometry[] = [], s = 1.1;
-  for (const x of [-s, s]) for (const z of [-s, s]) out.push(part(0.22, h, 0.22, x, h / 2, z, yellow));
+  for (const x of [-s, s]) for (const z of [-s, s]) out.push(boxes(0.22, h, 0.22, x, h / 2, z, yellow));
   for (let y = 1.5; y < h - 2; y += 3) for (let k = 0; k < 4; k++) {
     const flip = Math.floor(y / 3) % 2 ? 0.86 : -0.86, onX = k < 2, off = k % 2 ? s : -s;
-    out.push(onX ? part(0.12, 3.5, 0.12, 0, y, off, yellow, new THREE.Euler(0, 0, flip * 0.75)) : part(0.12, 3.5, 0.12, off, y, 0, yellow, new THREE.Euler(flip * 0.75, 0, 0)));
+    out.push(onX ? boxes(0.12, 3.5, 0.12, 0, y, off, yellow, new THREE.Euler(0, 0, flip * 0.75)) : boxes(0.12, 3.5, 0.12, off, y, 0, yellow, new THREE.Euler(flip * 0.75, 0, 0)));
   }
   return mergeGeometries(out);
 }
 /** 吊臂、平衡臂、駕駛室與吊鉤;原點在塔頂 */
 function jib() {
-  const yellow = 0xd9a22b, L = 46, out = [part(1.8, 1.9, 1.9, 1.4, 0.2, 1, 0xe8e2d4), part(0.5, 9, 0.5, 0, 4.5, 0, yellow), part(2.4, 2.6, 3, 0, -0.2, -14, 0x8f8a80)];
-  for (const [x, y] of [[-0.7, 0], [0.7, 0], [0, 1.3]]) out.push(part(0.16, 0.16, L, x, y, L / 2, yellow));
-  for (const x of [-0.7, 0.7]) out.push(part(0.2, 0.3, 15, x, 0, -7.5, yellow));
-  for (let z = 1; z < L; z += 2) out.push(part(0.08, 1.7, 0.08, 0.35, 0.65, z, yellow, new THREE.Euler(z % 4 === 1 ? 0.6 : -0.6, 0, 0.45)), part(0.08, 1.7, 0.08, -0.35, 0.65, z, yellow, new THREE.Euler(z % 4 === 1 ? 0.6 : -0.6, 0, -0.45)));
-  out.push(part(0.07, 0.07, Math.hypot(L * 0.7, 8), 0, 5, L * 0.35, 0x55524c, new THREE.Euler(Math.atan2(8, L * 0.7), 0, 0)), part(0.07, 0.07, Math.hypot(13, 8.5), 0, 4.6, -6.5, 0x55524c, new THREE.Euler(-Math.atan2(8.5, 13), 0, 0)));
-  out.push(part(0.06, 14, 0.06, 0, -7, L * 0.62, 0x45423d), part(0.7, 0.9, 0.7, 0, -14, L * 0.62, 0xc9a24a));
+  const yellow = 0xd9a22b, L = 46, out = [boxes(1.8, 1.9, 1.9, 1.4, 0.2, 1, 0xe8e2d4), boxes(0.5, 9, 0.5, 0, 4.5, 0, yellow), boxes(2.4, 2.6, 3, 0, -0.2, -14, 0x8f8a80)];
+  for (const [x, y] of [[-0.7, 0], [0.7, 0], [0, 1.3]]) out.push(boxes(0.16, 0.16, L, x, y, L / 2, yellow));
+  for (const x of [-0.7, 0.7]) out.push(boxes(0.2, 0.3, 15, x, 0, -7.5, yellow));
+  for (let z = 1; z < L; z += 2) out.push(boxes(0.08, 1.7, 0.08, 0.35, 0.65, z, yellow, new THREE.Euler(z % 4 === 1 ? 0.6 : -0.6, 0, 0.45)), boxes(0.08, 1.7, 0.08, -0.35, 0.65, z, yellow, new THREE.Euler(z % 4 === 1 ? 0.6 : -0.6, 0, -0.45)));
+  out.push(boxes(0.07, 0.07, Math.hypot(L * 0.7, 8), 0, 5, L * 0.35, 0x55524c, new THREE.Euler(Math.atan2(8, L * 0.7), 0, 0)), boxes(0.07, 0.07, Math.hypot(13, 8.5), 0, 4.6, -6.5, 0x55524c, new THREE.Euler(-Math.atan2(8.5, 13), 0, 0)));
+  out.push(boxes(0.06, 14, 0.06, 0, -7, L * 0.62, 0x45423d), boxes(0.7, 0.9, 0.7, 0, -14, L * 0.62, 0xc9a24a));
   return mergeGeometries(out);
 }
 
@@ -164,14 +117,7 @@ function palm() {
   out[0] = out[0].toNonIndexed();
   return mergeGeometries(out);
 }
-const lamp = () => mergeGeometries([part(0.16, 9, 0.16, 0, 4.5, 0, 0x8d8c88), part(0.1, 0.1, 2.6, 0, 8.95, 1.2, 0x8d8c88), part(0.3, 0.12, 0.9, 0, 8.9, 2.5, 0xd9d6cc)]);
-function car() {
-  const dark = 0x1c2226, tyre = 0x151515, body = 0xffffff;
-  const out = [part(1.8, 0.62, 4.4, 0, 0.62, 0, body), part(1.58, 0.52, 2.3, 0, 1.15, -0.25, dark), part(1.5, 0.08, 1.8, 0, 1.44, -0.3, body)];
-  for (const x of [-0.8, 0.8]) for (const z of [-1.35, 1.35]) out.push(paint(new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12).rotateZ(Math.PI / 2).translate(x, 0.33, z), tyre));
-  return mergeGeometries(out);
-}
-
+const lamp = () => mergeGeometries([boxes(0.16, 9, 0.16, 0, 4.5, 0, 0x8d8c88), boxes(0.1, 0.1, 2.6, 0, 8.95, 1.2, 0x8d8c88), boxes(0.3, 0.12, 0.9, 0, 8.9, 2.5, 0xd9d6cc)]);
 /** 工地四周的都市:樓群、街道、行道樹、路燈、塔吊與車流。只是佈景,不影響模擬。 */
 export class City {
   readonly group = new THREE.Group();
@@ -180,11 +126,19 @@ export class City {
   private jibs: { mesh: THREE.Mesh; dir: number; phase: number }[] = [];
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private at = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1);
   private time = 0;
+  private detail: CityDetail;
+  private near: { mesh: THREE.InstancedMesh; rich: THREE.Material; plain: THREE.Material }[] = [];
 
   /** still:系統要求減少動態時,車輛與塔吊都靜止 */
   constructor(private half: number, private still = false) {
     const plan = cityPlan(half), random = seeded(5), solid = painted(), yellow = painted(0.6, 0.2), jibShape = jib();
-    this.group.add(streets(half, plan.parts), buildings(plan.parts, false), buildings(plan.parts, true));
+    this.group.add(streets(half, plan.parts));
+    for (const rich of [true, false]) for (const round of [false, true]) {
+      const mesh = buildings(plan.parts, round, rich);
+      if (!mesh.count) continue;
+      this.group.add(mesh);
+      if (rich) this.near.push({ mesh, rich: mesh.material as THREE.Material, plain: plainFacade(round) });
+    }
     for (const c of plan.cranes) {
       const tower = new THREE.Mesh(crane(c.h), yellow), top = new THREE.Mesh(jibShape, yellow);
       tower.position.set(c.x, 0, c.z); top.position.set(c.x, c.h, c.z); top.rotation.y = c.dir;
@@ -203,7 +157,15 @@ export class City {
     this.route.forEach((_, i) => this.cars.setColorAt(i, c.set(paints[Math.floor(random() * paints.length)])));
     this.cars.frustumCulled = false;
     this.group.add(this.cars);
+    this.detail = new CityDetail(cityDetails(plan, half));
+    this.group.add(this.detail.group);
     this.move();
+  }
+
+  /** 依畫質增減最近一圈的細節;低畫質連近處的牆面也改用簡單版 */
+  level(quality: 'high' | 'medium' | 'low') {
+    this.detail.level(quality);
+    for (const n of this.near) n.mesh.material = quality === 'low' ? n.plain : n.rich;
   }
 
   private move() {
@@ -225,6 +187,7 @@ export class City {
     if (this.still) return;
     this.time += dt;
     this.move();
+    this.detail.walk(this.time);
     for (const j of this.jibs) j.mesh.rotation.y = j.dir + Math.sin(this.time * 0.035 + j.phase) * 0.9;
   }
 }

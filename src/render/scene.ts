@@ -31,5 +31,5 @@ export function createScene(renderer: THREE.WebGPURenderer, worldSize: number, s
   };
   /** 天空永遠以鏡頭為中心 */
   const update = (camera: THREE.Camera, dt: number) => { sky.position.copy(camera.position); city.update(dt); edge.update(camera); };
-  return { scene, follow, update };
+  return { scene, follow, update, city };
 }

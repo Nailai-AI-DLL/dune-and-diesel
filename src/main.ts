@@ -94,7 +94,7 @@ async function start() {
       greeting = ({ none: '', loaded: 'say.loaded', unfit: 'say.unfit' } as const)[found.result];
     } else problem = 'say.otherTab';
   } catch (e) { console.warn('無法使用存檔', e); problem = 'say.noRead'; }
-  const { scene, follow, update: updateScene } = createScene(renderer, params.world.size, still);
+  const { scene, follow, update: updateScene, city } = createScene(renderer, params.world.size, still);
   const marks = new MarkMap(renderer, params.world.size), tracks = new TrackLayer(params);
   const models = {
     excavator: new ExcavatorModel(params.excavator, params.dig), truck: new TruckModel(params.truck),
@@ -110,7 +110,7 @@ async function start() {
   const rig = new CameraRig(params.camera, site.terrain);
   const hints = new Hints(document.body), panel = new TuningPanel(document.body, tuning);
 
-  const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * QUALITY[query.has('bench') ? 'high' : prefs.now.quality]); renderer.setSize(innerWidth, innerHeight); rig.resize(innerWidth / innerHeight); };
+  const resize = () => { const quality = query.has('bench') ? 'high' : prefs.now.quality; city.level(quality); renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * QUALITY[quality]); renderer.setSize(innerWidth, innerHeight); rig.resize(innerWidth / innerHeight); };
   addEventListener('resize', resize);
   resize();
 
@@ -401,7 +401,7 @@ async function start() {
     bench?.frame(elapsed, simulated - now, updated - simulated, performance.now() - updated, site.terrain.activeCells);
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { __game: { site, feel, particles, wind, sound, tuning, rig, renderer, autosave, devices, menu, prefs, get active() { return active; } } });
+  if (import.meta.env.DEV) Object.assign(window, { __game: { city, site, feel, particles, wind, sound, tuning, rig, renderer, autosave, devices, menu, prefs, get active() { return active; } } });
 }
 
 start().catch((err) => {

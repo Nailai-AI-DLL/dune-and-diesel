@@ -26,9 +26,14 @@ const VIEWS = {
   tip: `g.rig.update=()=>{const t=g.site.truck,r=g.rig;r.camera.position.set(t.x+7,t.y+2.2,t.z-9);r.camera.lookAt(t.x,t.y+1,t.z-3.5)};const t=g.site.truck;t.load=10;t.mix=.6;const go=setInterval(()=>{t.bed=Math.min(.8,t.bed+.02);if(t.bed>=.8)clearInterval(go)},16);`,
   wind: `delete g.rig.update;` + look(0.2, 0.12, 20) + `if(g.wind)g.wind.time=4.5;`,
 };
+const zoom = (from, to, fov = 20) => `g.rig.update=()=>{const c=g.rig.camera;c.position.set(${from});c.lookAt(${to});c.fov=${fov};c.updateProjectionMatrix()};`;
 // 機具近照:只在指名時拍,例:"" exSide,exCab;加其他機具時照樣補一組
 const near = (machine, from, to) => `${machine === 'truck' ? '' : 'g.site.truck.x=20;'}g.rig.update=()=>{const t=g.site.${machine},c=g.rig.camera;c.position.set(t.x+${from[0]},t.y+${from[1]},t.z+${from[2]});c.lookAt(t.x+${to[0]},t.y+${to[1]},t.z+${to[2]})};`;
 const CLOSE = {
+  // 都市近看:望遠鏡頭,從工地裡看向各面最近的樓;cityRoad 站在圍籬上方看街道
+  cityN: zoom([0, 8, 0], [18, 14, 130]), cityS: zoom([0, 8, 0], [-28, 14, -130]), cityE: zoom([0, 8, 0], [130, 14, -30]), cityW: zoom([0, 8, 0], [-130, 14, 28]),
+  cityShop: zoom([-46, 5, 70], [-46, 2.5, 113], 26), cityWall: zoom([-60, 14, 40], [-113, 12, 28], 26),
+  cityRoad: zoom([20, 15, 40], [-10, 0, 96], 45), cityWalk: zoom([-30, 9, 62], [-46, 2, 104], 38),
   exSide: near('excavator', [10, 2.6, 4], [0, 2.1, 1.8]), exCab: near('excavator', [3.6, 2.6, 3], [0.6, 2.1, 0.3]), exArm: near('excavator', [3, 6, 5.5], [0, 4.8, 4]),
   exBucket: near('excavator', [2.2, 2.6, 3.2], [0, 1.5, 6]), exRear: near('excavator', [3.4, 3, -5], [0, 1.9, -1.6]), exTrack: near('excavator', [3.6, 1, 2.6], [0, 0.7, 0]),
   dzSide: near('dozer', [6, 2.4, 3.4], [0, 1.2, 0.6]), dzFront: near('dozer', [-3, 2.2, 6.4], [0, 1, 1.4]), dzRear: near('dozer', [-3.6, 3, -4.6], [0, 1.2, -0.2]), dzCab: near('dozer', [2.6, 2.7, 1.6], [0, 1.8, 0.2]),

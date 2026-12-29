@@ -3,6 +3,9 @@ import { seeded } from './textures';
 /** 工地四周的配置(公尺,離場地中心;場地半寬以外依序往外) */
 export const EDGE = { barrier: 1.6, fence: 7, kerb: 13, road: 24, /** 路寬的一半 */ halfRoad: 11, /** 人行道 */ walk: 5, /** 街廓邊長含路 */ block: 112, blocks: 7 };
 
+/** 窗格尺寸(公尺):開窗牆面、帷幕、水平長窗各自的開間,以及樓高。牆面材質與立體構件共用,才會對齊 */
+export const GRID = { bay: [3.3, 1.7, 6], storey: 3.5 } as const;
+
 /** 0 開窗牆面、1 玻璃帷幕、2 水平長窗、3 沒有窗的混凝土 */
 export type Facade = 0 | 1 | 2 | 3;
 export interface Block { x: number; y: number; z: number; w: number; h: number; d: number; style: Facade; round: boolean; tone: number; seed: number }
