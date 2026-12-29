@@ -8,12 +8,13 @@ export const LAYOUT: Record<VehicleName, { left: Four; right: Four }> = {
   dozer: { left: ['key.forward', 'key.left', 'key.back', 'key.right'], right: ['key.bladeDown', '', 'key.bladeUp', ''] },
   loader: { left: ['key.forward', 'key.left', 'key.reverse', 'key.right'], right: ['key.armDown', 'key.tiltBack', 'key.armUp', 'key.tiltOut'] },
   roller: { left: ['key.forward', 'key.left', 'key.reverse', 'key.right'], right: ['key.shakeOn', '', 'key.shakeOff', ''] },
+  grader: { left: ['key.forward', 'key.left', 'key.reverse', 'key.right'], right: ['key.moldDown', 'key.castLeft', 'key.moldUp', 'key.castRight'] },
   truck: { left: ['key.forward', 'key.left', 'key.reverse', 'key.right'], right: ['key.bedDown', '', 'key.bedUp', ''] },
 };
 const DRIVE: Four = ['key.forward', 'key.left', 'key.back', 'key.right'];
 /** 滑鼠模式左鍵、右鍵(或空白鍵)的作用 */
-const WORK: Partial<Record<VehicleName, Key>> = { excavator: 'work.excavator', dozer: 'work.dozer', loader: 'work.loader', roller: 'work.roller' };
-const DUMP: Partial<Record<VehicleName, Key>> = { excavator: 'dump.excavator', truck: 'dump.truck', loader: 'dump.loader' };
+const WORK: Partial<Record<VehicleName, Key>> = { excavator: 'work.excavator', dozer: 'work.dozer', loader: 'work.loader', roller: 'work.roller', grader: 'work.grader' };
+const DUMP: Partial<Record<VehicleName, Key>> = { excavator: 'dump.excavator', truck: 'dump.truck', loader: 'dump.loader', grader: 'dump.grader' };
 const CODES = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL'];
 
 export interface HintState {

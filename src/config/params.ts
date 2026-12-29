@@ -104,6 +104,25 @@ export const params = {
     maxSteer: 35 * deg, steerRate: 45 * deg, steerFade: 8,
     maxSlope: 24 * deg, maxRough: 0.5, settleRate: 8, edgeMargin: 5,
   },
+  grader: {
+    start: { x: 16, z: -2, heading: 0 },
+    /** 前輪轉向;後方雙軸的中心在 rearAxle,兩輪各離中心 tandem */
+    wheelbase: 5.2, rearAxle: -2.6, tandem: 0.7, halfLength: 2.6, halfTrack: 1, wheelRadius: 0.6,
+    bodyHeight: 3.1, discs: [{ r: -3, w: 0, radius: 1.3 }, { r: -1.3, w: 0, radius: 1.25 }, { r: 0.25, w: 1, radius: 0.9 }, { r: 0.25, w: -1, radius: 0.9 }, { r: 2.2, w: 0, radius: 1.2 }],
+    /** 車架底離地高度與檢查位置,土堆比這高就過不去 */ belly: { clear: 0.95, at: [0.9, 1.6, 2.3, 3] },
+    /** 薄於此厚度的鬆土不算障礙 */ crush: 0.4,
+    blade: {
+      /** 離車身中心多遠、寬、高 */ reach: 0.25, width: 3.7, height: 0.62,
+      min: -0.15, max: 0.45, initial: 0.35, /** 放開時多近會自動齊平 */ snap: 0.06, maxAngle: 35 * deg, initialAngle: 25 * deg,
+      /** 基準面跟隨車身的速度(每秒),越小刮得越平;最多偏離車身多少 */ hold: 5, float: 0.2, /** 車身側傾在此以內時,刀面自動保持水平 */ level: 6 * deg,
+      /** 每次最多切入硬土多深 */ maxCut: 0.12, /** 刀前滿了之後,土落在刀端外側多遠,太近會被後輪壓上去 */ spill: 0.7, /** 刀前土堆的前坡;達此體積算滿載 */ heapSlope: 0.7, capacity: 1.2,
+      /** 阻力:每公尺切深、滿載 */ resistance: 2.2, loadResistance: 0.35, minSpeed: 0.35,
+    },
+    speed: { drive: 16 / 3.6, /** 刀放低時 */ grading: 8 / 3.6, lift: 0.45, angle: 35 * deg },
+    ramp: { start: 1.6, brake: 0.8, coast: 1 },
+    maxSteer: 38 * deg, steerRate: 60 * deg, steerFade: 6,
+    maxSlope: 24 * deg, maxRough: 0.55, settleRate: 8, edgeMargin: 6,
+  },
   /** 場外卸土區:倒在此處的土會慢慢消失。inset 為離地圖邊緣的距離 */
   zone: { size: 20, inset: 10, /** 每秒沉降公尺 */ sinkRate: 0.08 },
   recover: {

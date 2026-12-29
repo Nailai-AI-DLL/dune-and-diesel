@@ -45,9 +45,9 @@ try {
   check('挖完立刻重新整理,坑還在', d < natural - 1.5, `${natural.toFixed(2)} → ${d.toFixed(2)}`);
   check('載土與目前機具也還在', await p.run(`Math.abs(__game.site.truck.load-7)<.01&&__game.active==='dozer'`)); check('顯示已接續', (await p.run(note)).includes('已接續'));
 
-  // 壓路機出現之前的存檔:拿掉它再重新整理,進度仍要接得回來
-  await p.run('__game.autosave.flush()'); await p.run(`(async()=>{__game.autosave.flush=async()=>{};const db=await new Promise((ok)=>{const r=indexedDB.open('excavator-site');r.onsuccess=()=>ok(r.result)}),t=db.transaction('now','readwrite'),s=t.objectStore('now');const v=await new Promise((ok)=>{const r=s.get('state');r.onsuccess=()=>ok(r.result)});delete v.site.fleet.roller;s.put(v,'state');await new Promise((ok)=>{t.oncomplete=ok});db.close()})()`);
-  await p.reload(); check('加入壓路機之前的存檔仍可接續', await p.run(`${depth(12, 14)}<${natural}-1.5&&__game.active==='dozer'&&Number.isFinite(__game.site.roller.x)`) && (await p.run(note)).includes('已接續'));
+  // 壓路機與平地機出現之前的存檔:拿掉它們再重新整理,進度仍要接得回來
+  await p.run('__game.autosave.flush()'); await p.run(`(async()=>{__game.autosave.flush=async()=>{};const db=await new Promise((ok)=>{const r=indexedDB.open('excavator-site');r.onsuccess=()=>ok(r.result)}),t=db.transaction('now','readwrite'),s=t.objectStore('now');const v=await new Promise((ok)=>{const r=s.get('state');r.onsuccess=()=>ok(r.result)});delete v.site.fleet.roller;delete v.site.fleet.grader;s.put(v,'state');await new Promise((ok)=>{t.oncomplete=ok});db.close()})()`);
+  await p.reload(); check('加入壓路機與平地機之前的存檔仍可接續', await p.run(`${depth(12, 14)}<${natural}-1.5&&__game.active==='dozer'&&Number.isFinite(__game.site.roller.x)&&Number.isFinite(__game.site.grader.x)`) && (await p.run(note)).includes('已接續'));
 
   await p.run(dig(-14, 16, -2)); await sleep(3000);
   // 強制結束,頁面沒有機會存,只能靠定時保存

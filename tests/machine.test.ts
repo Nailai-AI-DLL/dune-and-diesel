@@ -6,11 +6,13 @@ import { DozerModel } from '../src/render/dozerModel';
 import { ExcavatorModel } from '../src/render/excavatorModel';
 import { LoaderModel } from '../src/render/loaderModel';
 import type { SoilLoad } from '../src/render/soilLoad';
+import { GraderModel } from '../src/render/graderModel';
 import { RollerModel } from '../src/render/rollerModel';
 import { TruckModel } from '../src/render/truckModel';
 import { bladeEdge, createDozer } from '../src/sim/dozer';
 import { armPose, bucketLip, createExcavator } from '../src/sim/excavator';
 import { createLoader, loaderLip } from '../src/sim/loader';
+import { createGrader, moldboardEdge } from '../src/sim/grader';
 import { createRoller, drumContact } from '../src/sim/roller';
 import { createTruck } from '../src/sim/truck';
 
@@ -91,8 +93,9 @@ describe('推土機、裝載機、卡車外觀', () => {
   const finite = (root: THREE.Object3D) => { root.updateMatrixWorld(true); return meshes(root).every((m) => m.matrixWorld.elements.every(Number.isFinite)); };
   const dozer = { model: new DozerModel(params.dozer), s: { ...createDozer(params.dozer), ...home } }, loader = { model: new LoaderModel(params.loader), s: { ...createLoader(params.loader), ...home } }, truck = { model: new TruckModel(params.truck), s: { ...createTruck(params.truck), ...home } };
   const roller = { model: new RollerModel(params.roller), s: { ...createRoller(params.roller), ...home } };
+  const grader = { model: new GraderModel(params.grader), s: { ...createGrader(params.grader), ...home } };
   // 內裝只在駕駛艙視角顯示,由 cabs.test.ts 檢查
-  for (const m of [dozer.model, loader.model, truck.model, roller.model]) m.interior.group.removeFromParent();
+  for (const m of [dozer.model, loader.model, truck.model, roller.model, grader.model]) m.interior.group.removeFromParent();
 
   it('外框不超出原本的尺寸', () => {
     dozer.model.update(dozer.s); loader.model.update(loader.s); truck.model.update(truck.s);
@@ -179,8 +182,8 @@ describe('推土機、裝載機、卡車外觀', () => {
     Object.assign(dozer.s, { lift: 0 }); dozer.model.update(dozer.s);
     Object.assign(loader.s, { arm: -0.3, tilt: 0, load: 0 }); loader.model.update(loader.s);
     Object.assign(truck.s, { bed: 0, load: 0 }); truck.model.update(truck.s);
-    Object.assign(roller.s, { steer: 0, travel: 0 }); roller.model.update(roller.s);
-    for (const [name, root] of [['推土機', dozer.model.root], ['裝載機', loader.model.root], ['卡車', truck.model.root], ['壓路機', roller.model.root]] as const) expect({ name, loose: loose(root) }).toEqual({ name, loose: [] });
+    Object.assign(roller.s, { steer: 0, travel: 0 }); roller.model.update(roller.s); grader.model.update(grader.s);
+    for (const [name, root] of [['推土機', dozer.model.root], ['裝載機', loader.model.root], ['卡車', truck.model.root], ['壓路機', roller.model.root], ['平地機', grader.model.root]] as const) expect({ name, loose: loose(root) }).toEqual({ name, loose: [] });
   });
   it('壓路機:鋼輪貼地且位置與模擬相同,往前滾;任何轉角前段都不穿進車身', () => {
     const { model, s } = roller, front = model['front'], drum = model['drum'], { radius, width } = params.roller.drum;
@@ -196,6 +199,22 @@ describe('推土機、裝載機、卡車外觀', () => {
     expect(new THREE.Vector3(0, 1, 0).transformDirection(drum.matrixWorld).z).toBeGreaterThan(0.05);
     for (const w of model['wheels']) expect(new THREE.Vector3(0, 1, 0).transformDirection(w.matrixWorld).z).toBeGreaterThan(0.05);
     const b = bounds(model.root); expect(b.max.x).toBeLessThan(width / 2 + 0.35); expect(b.min.z).toBeGreaterThan(-3.2); expect(b.max.z).toBeLessThan(2.45); expect(b.max.y).toBeLessThan(3.3);
+  });
+  it('平地機:刀刃位置與模擬相同;任何高度、斜角與轉向,刮刀都不碰輪胎、車架和地面以下', () => {
+    const { model, s } = grader, { blade, maxSteer, wheelRadius } = params.grader, cut = model['blade'], tyres = model['wheels'];
+    const near = (at: THREE.Vector3, o: THREE.Object3D) => { const c = o.getWorldPosition(new THREE.Vector3()), q = o.getWorldQuaternion(new THREE.Quaternion()).invert(), d = at.clone().sub(c).applyQuaternion(q); return Math.abs(d.x) < 0.21 && Math.hypot(d.y, d.z) < wheelRadius; };
+    for (const lift of [blade.min, 0, blade.max]) for (const k of [-1, 0, 1]) for (const steer of [-maxSteer, 0, maxSteer]) {
+      Object.assign(s, { lift, angle: k * blade.maxAngle, steer, travel: 0 }); model.update(s); expect(finite(model.root)).toBe(true);
+      const e = moldboardEdge(s, params.grader); expect(nearest(cut, e.left)).toBeLessThan(0.06); expect(nearest(cut, e.right)).toBeLessThan(0.06);
+      expect(bounds(cut).min.y).toBeGreaterThan(lift - 0.02);
+      let hit = 0; points(cut, (p) => { const v = new THREE.Vector3(p.x, p.y, p.z); if (tyres.some((w) => near(v, w)) || v.y > 1.45) hit++; }); expect({ lift, k, steer, hit }).toEqual({ lift, k, steer, hit: 0 });
+    }
+    Object.assign(s, { lift: 0, angle: 0, steer: 0.4, travel: 0.1 }); model.update(s); model.root.updateMatrixWorld(true);
+    // 往左轉時前輪朝左、往前滾;六輪都貼地
+    for (const w of tyres) { expect(new THREE.Vector3(0, 1, 0).transformDirection(w.matrixWorld).z).toBeGreaterThan(0.05); expect(bounds(w).min.y).toBeGreaterThan(-0.06); expect(bounds(w).min.y).toBeLessThan(0.02); }
+    for (const n of model['knuckles']) expect(new THREE.Vector3(0, 0, 1).transformDirection(n.matrixWorld).x).toBeGreaterThan(0.3);
+    Object.assign(s, { steer: 0, travel: 0, lift: blade.max }); model.update(s);
+    const b = bounds(model.root); expect(b.min.z).toBeGreaterThan(-4.4); expect(b.max.z).toBeLessThan(3.4); expect(b.max.y).toBeLessThan(3.3); expect(Math.max(b.max.x, -b.min.x)).toBeLessThan(1.95);
   });
   it('車斗往上升、尾門保持近乎垂直;土留在斗內', () => {
     const { bed } = params.truck, tub = groups(truck.model.root)[1], [gate, soil] = [tub.children.find((c) => c instanceof THREE.Group)!, tub.children[tub.children.length - 1]];
@@ -214,7 +233,7 @@ describe('推土機、裝載機、卡車外觀', () => {
     }
   });
   it('網格數與三角形數有上限', () => {
-    for (const m of [dozer.model, loader.model, truck.model, roller.model]) {
+    for (const m of [dozer.model, loader.model, truck.model, roller.model, grader.model]) {
       let tris = 0; const list = meshes(m.root);
       for (const x of list) tris += ((x.geometry.index?.count ?? x.geometry.attributes.position.count) / 3) * (x instanceof THREE.InstancedMesh ? x.count : 1);
       expect(list.length).toBeLessThan(80); expect(tris).toBeLessThan(130000);

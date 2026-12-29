@@ -25,7 +25,7 @@ export function drumContact(s: Pose & { steer: number }, cfg: Cfg) {
 }
 
 /** 鋼輪壓得過的鬆土:預判路況時,薄於 crush 的鬆土不算起伏,太高的土堆仍會擋住 */
-const crushed = (terrain: Terrain, crush: number): Terrain => ({
+export const crushed = (terrain: Terrain, crush: number): Terrain => ({
   hardAt: (x, z) => terrain.hardAt(x, z), diggable: (x, z) => terrain.diggable(x, z),
   heightAt: (x, z) => { const h = terrain.heightAt(x, z); return h - Math.min(crush, Math.max(0, h - terrain.hardAt(x, z))); },
 });

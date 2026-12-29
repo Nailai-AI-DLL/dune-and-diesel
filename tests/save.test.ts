@@ -45,7 +45,7 @@ describe('工地存檔', () => {
     expect(b.totalVolume()).toBeCloseTo(a.totalVolume(), 2);
     // 還在崩落的格子都會重新檢查
     expect(b.terrain.activeCells).toBeGreaterThanOrEqual(a.terrain.activeCells);
-    for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller'] as const) {
+    for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader'] as const) {
       const { vel, ...pose } = a[v], { vel: stopped, ...got } = b[v];
       expect(got).toEqual(pose); expect(Object.keys(stopped)).toEqual(Object.keys(vel)); expect(Object.values(stopped).every((x) => x === 0)).toBe(true);
     }
@@ -76,8 +76,26 @@ describe('工地存檔', () => {
     expect(a.roller.travel).not.toBe(0); expect(t.hard.reduce((m, v) => Math.min(m, v), 0)).toBeGreaterThanOrEqual(rock - 1e-9);
     expect(a.totalVolume()).toBeCloseTo(before, 5); expect(put(new Site(params), take(a))).toBe(true);
   });
-  /** 壓路機出現之前的存檔:沒有它,也沒有壓實層 */
-  const older = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).roller; for (const t of s.tiles) { delete t.packed; delete t.packedMix; } return s; };
+  /** 壓路機出現之前的存檔:沒有它和平地機,也沒有壓實層 */
+  const older = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).roller; delete (s.state.fleet as Partial<SiteState['fleet']>).grader; for (const t of s.tiles) { delete t.packed; delete t.packedMix; } return s; };
+  it('平地機出現之前的存檔:壓路機與壓實層照舊,只補上平地機;起點有坑時改放附近', () => {
+    const a = worked(), t = a.terrain; Object.assign(a.roller, { x: 25, z: 20, shaking: true });
+    t.packed[0] = 0; const s = take(a); delete (s.state.fleet as Partial<SiteState['fleet']>).grader;
+    const b = fresh(); expect(put(b, s)).toBe(true); expect(b.roller).toMatchObject({ x: 25, z: 20 }); expect(b.grader).toMatchObject(params.grader.start);
+    const { x, z } = params.grader.start, pit = worked(); for (let i = -6; i <= 6; i += 0.5) for (let j = -6; j <= 6; j += 0.5) pit.terrain.cut(x + i, z + j, -3);
+    const q = take(pit); delete (q.state.fleet as Partial<SiteState['fleet']>).grader; const c = fresh(); expect(put(c, q)).toBe(true);
+    expect(Math.hypot(c.grader.x - x, c.grader.z - z)).toBeGreaterThan(3); expect(Math.max(...fleetContacts('grader', c, params))).toBeLessThan(0); expect(c.roller).toMatchObject(params.roller.start);
+  });
+  it('平地機在岩盤上刮過之後,存檔仍接得回來', () => {
+    const a = new Site(params), t = a.terrain, rock = -params.soil.bedrock; (['excavator', 'truck', 'dozer', 'loader', 'roller'] as const).forEach((v, i) => Object.assign(a[v], { x: -45, z: -40 + i * 12 }));
+    for (let x = -10; x <= 10; x += 0.25) for (let z = -10; z <= 10; z += 0.25) t.cut(x, z, rock);
+    for (let i = 0; i < 40; i++) t.deposit((i % 7) * 1.5 - 5, (i % 5) * 2 - 4, 0.3, 0.6);
+    for (let i = 0; i < 120; i++) a.step(idleCommand(), DT);
+    Object.assign(a.grader, { x: 0, z: -4, y: rock, lift: params.grader.blade.min }); const before = a.totalVolume();
+    for (let i = 0; i < 180; i++) a.step(idleCommand(), DT, undefined, undefined, undefined, undefined, { drive: 1, steer: 0, blade: -1, angle: 1 });
+    expect(a.grader.travel).toBeGreaterThan(2); expect(t.hard.reduce((m, v) => Math.min(m, v), 0)).toBeGreaterThanOrEqual(rock - 1e-9);
+    expect(a.totalVolume()).toBeCloseTo(before, 5); expect(put(new Site(params), take(a))).toBe(true);
+  });
   it('壓路機出現之前的存檔照樣接得回來,壓路機停在起點', () => {
     const a = worked(), b = fresh(); expect(put(b, older(a))).toBe(true);
     expect(b.totalVolume()).toBeCloseTo(a.totalVolume(), 2); expect(b.truck.load).toBe(6.5); expect(b.dug).toBe(a.dug);
@@ -107,7 +125,7 @@ describe('工地存檔', () => {
   });
   it('損壞或對不上地圖的存檔一律拒絕,工地保持原樣', () => {
     const good = worked(), bad: [string, (s: Snapshot) => void][] = [
-      ['位置不是數字', (s) => { s.state.fleet.truck.x = NaN; }], ['機具在場外', (s) => { s.state.fleet.loader.z = 500; }], ['壓路機壞掉', (s) => { s.state.fleet.roller.steer = NaN; }], ['少一台', (s) => { delete (s.state.fleet as Partial<SiteState['fleet']>).dozer; }],
+      ['位置不是數字', (s) => { s.state.fleet.truck.x = NaN; }], ['機具在場外', (s) => { s.state.fleet.loader.z = 500; }], ['壓路機壞掉', (s) => { s.state.fleet.roller.steer = NaN; }], ['平地機壞掉', (s) => { s.state.fleet.grader.float = NaN; }], ['少一台', (s) => { delete (s.state.fleet as Partial<SiteState['fleet']>).dozer; }],
       ['少欄位', (s) => { delete (s.state.fleet.excavator as { boom?: number }).boom; }], ['速度壞掉', (s) => { s.state.fleet.excavator.vel = null as never; }],
       ['高度壞掉', (s) => { s.tiles[0].hard[0] = NaN; }], ['格子超出', (s) => { s.tiles[0].at[0] = 1e9; }], ['長度不同', (s) => { s.tiles[0].loose = s.tiles[0].loose.slice(1); }],
       ['負的鬆土', (s) => { s.tiles[0].loose[0] = -1; }], ['地圖不同', (s) => { s.state.map.land[100] += 0.5; }], ['格子大小不同', (s) => { s.state.map.n = 512; }],

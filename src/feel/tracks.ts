@@ -1,9 +1,10 @@
 import type { Params } from '../config/params';
 import type { Fleet, VehicleName } from '../sim/collide';
+import { moldboardHeight } from '../sim/grader';
 import { drumContact } from '../sim/roller';
 
 /** 一格履帶、輪胎或鋼輪壓痕。dir 為行進方向(弧度,0 朝 +Z) */
-export interface Stamp { x: number; z: number; dir: number; width: number; tyre: boolean; /** 鋼輪抹平的痕跡 */ smooth?: boolean }
+export interface Stamp { x: number; z: number; dir: number; width: number; tyre: boolean; /** 鋼輪或刮刀抹平的痕跡 */ smooth?: boolean }
 interface Contact { r: number; w: number; width: number; tyre: boolean }
 
 /** 每格壓痕的長度(公尺),與履帶板間距相近 */
@@ -24,6 +25,8 @@ export class TrackLayer {
       truck: [...pair(p.truck.rearAxle + p.truck.wheelbase, p.truck.halfTrack, 0.34, true), ...pair(p.truck.rearAxle - 0.58, p.truck.halfTrack, 0.56, true)],
       // 壓路機的輪胎不留胎紋,壓平的地面才不會又被壓花
       roller: [],
+      // 後輪走在刮平的地面上,前輪的痕跡會被刀刮掉
+      grader: [...pair(p.grader.rearAxle + p.grader.wheelbase, p.grader.halfTrack, 0.4, true), ...pair(p.grader.rearAxle, p.grader.halfTrack, 0.4, true)],
       loader: [...pair(p.loader.rearAxle + p.loader.wheelbase, p.loader.halfTrack, 0.6, true), ...pair(p.loader.rearAxle, p.loader.halfTrack, 0.6, true)],
     };
   }
@@ -33,6 +36,10 @@ export class TrackLayer {
     const out: Stamp[] = [];
     const drum = drumContact(fleet.roller, this.p.roller);
     this.follow(out, 'drum', drum.x, drum.z, drum.heading, this.p.roller.drum.width, false, true);
+    // 刀貼地前進時留下刮平的痕跡;升刀後斷開
+    const g = fleet.grader, { blade } = this.p.grader;
+    if (moldboardHeight(g, this.p.grader) < 0.06 && g.vel.drive > 0) this.follow(out, 'blade', g.x + Math.sin(g.heading) * blade.reach, g.z + Math.cos(g.heading) * blade.reach, g.heading, blade.width * Math.cos(g.angle), false, true);
+    else this.last.delete('blade');
     for (const name of Object.keys(this.contacts) as VehicleName[]) {
       const { x: X, z: Z, heading } = fleet[name], s = Math.sin(heading), c = Math.cos(heading);
       this.contacts[name].forEach(({ r, w, width, tyre }, i) => {

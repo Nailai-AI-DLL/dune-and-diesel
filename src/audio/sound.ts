@@ -4,8 +4,8 @@ import { mix } from './mix';
 
 /** 聲源相對鏡頭:左右 -1 到 1,音量隨距離遞減 */
 export interface Place { pan: number; near: number }
-const ENGINES = ['digger', 'truck', 'dozer', 'loader', 'roller'] as const;
-/** 五台機具的引擎、目前駕駛的機具(液壓、履帶、輪胎),以及切土、落地、滑落的地點 */
+const ENGINES = ['digger', 'truck', 'dozer', 'loader', 'roller', 'grader'] as const;
+/** 六台機具的引擎、目前駕駛的機具(液壓、履帶、輪胎),以及切土、落地、滑落的地點 */
 export type Places = Record<(typeof ENGINES)[number] | 'active' | 'cut' | 'land' | 'slide', Place>;
 
 function noise(ctx: BaseAudioContext, brown: boolean) {
@@ -55,7 +55,7 @@ export class SoundGraph {
       gain.connect(pan).connect(this.muffle);
       return { gain, pan };
     };
-    this.sides = { digger: side(), truck: side(), dozer: side(), loader: side(), roller: side(), active: side(), cut: side(), land: side(), slide: side() };
+    this.sides = { digger: side(), truck: side(), dozer: side(), loader: side(), roller: side(), grader: side(), active: side(), cut: side(), land: side(), slide: side() };
     this.engines = Object.fromEntries(ENGINES.map((k) => [k, this.engine(brown, this.sides[k].gain)])) as typeof this.engines;
 
     const voice = (buffer: AudioBuffer, out: AudioNode, ...filters: BiquadFilterNode[]) => {

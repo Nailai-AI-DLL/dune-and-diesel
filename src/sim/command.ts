@@ -31,5 +31,11 @@ export interface RollerCommand {
   brake?: boolean;
 }
 export const idleRollerCommand = (): RollerCommand => ({ drive: 0, steer: 0, shake: 0 });
+export interface GraderCommand {
+  /** + 前進 */ drive: number; /** + 左轉 */ steer: number;
+  /** + 刮刀升起 */ blade: number; /** + 刮刀左端往後轉,土往左排 */ angle: number;
+  brake?: boolean;
+}
+export const idleGraderCommand = (): GraderCommand => ({ drive: 0, steer: 0, blade: 0, angle: 0 });
 export const idleCommand = (): ExcavatorCommand =>
   ({ stick: 0, swing: 0, boom: 0, bucket: 0, drive: 0, turn: 0 });

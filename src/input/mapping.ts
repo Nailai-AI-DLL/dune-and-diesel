@@ -1,4 +1,4 @@
-import { idleCommand, idleDozerCommand, idleLoaderCommand, idleRollerCommand, idleTruckCommand, type DozerCommand, type ExcavatorCommand, type LoaderCommand, type RollerCommand, type TruckCommand } from '../sim/command';
+import { idleCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTruckCommand, type DozerCommand, type ExcavatorCommand, type GraderCommand, type LoaderCommand, type RollerCommand, type TruckCommand } from '../sim/command';
 
 /** 標準手把配置中用到的欄位。 */
 export interface PadSnapshot { axes: readonly number[]; buttons: readonly boolean[] }
@@ -6,7 +6,7 @@ export const PAD = { Y: 3, LB: 4, VIEW: 8, MENU: 9, R3: 11, UP: 12, DOWN: 13, LE
 
 /** 本遊戲會用到的鍵;只攔截這些鍵的瀏覽器預設行為。 */
 export const GAME_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyC', 'KeyH', 'KeyE', 'KeyR', 'KeyM', 'KeyP', 'KeyT', 'Space', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'ShiftLeft', 'ShiftRight',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyC', 'KeyH', 'KeyE', 'KeyR', 'KeyM', 'KeyP', 'KeyT', 'Space', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'ShiftLeft', 'ShiftRight',
 ]);
 
 const clamp1 = (v: number) => Math.min(1, Math.max(-1, v));
@@ -63,6 +63,12 @@ export function loaderCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null
 export function rollerCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null, dz: number): RollerCommand {
   const t = truckCommand(keys, pad, dz);
   return { ...idleRollerCommand(), drive: t.drive, steer: t.steer, shake: -t.bed || 0 };
+}
+
+/** 平地機:左手開車;右手上下升降刮刀,左右決定土往哪一側排。 */
+export function graderCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null, dz: number): GraderCommand {
+  const t = truckCommand(keys, pad, dz), e = excavatorCommand(keys, pad, dz);
+  return { ...idleGraderCommand(), drive: t.drive, steer: t.steer, blade: e.boom, angle: e.bucket };
 }
 
 /** 長按計時:按滿指定秒數觸發一次,放開後才能再觸發。 */

@@ -72,6 +72,18 @@ export const rollerPicture = (rear: number, wheelRadius: number, hitch: number, 
   for (let i = 0; i < 3; i++) { const a = turned + (i * Math.PI) / 3; c.beginPath(); c.moveTo(x - Math.cos(a) * R * 0.75, y - Math.sin(a) * R * 0.75); c.lineTo(x + Math.cos(a) * R * 0.75, y + Math.sin(a) * R * 0.75); c.stroke(); }
   if (buzz > 0.1) { c.strokeStyle = '#ff8a4d'; for (const k of [1.25, 1.5]) for (const at of [0.25, 0.75]) { c.beginPath(); c.arc(x, y, R * k, Math.PI * at - 0.3, Math.PI * at + 0.3); c.stroke(); } }
 });
+/** 平地機:上方為俯視的刮刀斜角,箭頭為土排出的一側;下方為側面圖 */
+export const graderPicture = (cfg: { wheelbase: number; rearAxle: number; tandem: number; wheelRadius: number; blade: { reach: number; height: number; width: number } }, edge: number, angle: number) => (c: Ctx) => sketch(c, 27, 133, 226, (_X, _Y, poly, wheel) => {
+  const { rearAxle, tandem, wheelbase, wheelRadius: R, blade: { reach, height, width } } = cfg;
+  poly([{ r: -4, y: 0.9 }, { r: -4, y: 2 }, { r: -1.95, y: 2.1 }, { r: -1.95, y: 3 }, { r: -0.7, y: 3 }, { r: -0.6, y: 1.7 }, { r: 0.4, y: 1.9 }, { r: 1.6, y: 1.8 }, { r: 3, y: 1.3 }, { r: 3, y: 0.9 }, { r: 2.2, y: 1.1 }, { r: 1.4, y: 1.5 }, { r: -0.4, y: 1.45 }, { r: -0.9, y: 0.9 }], BODY);
+  for (const r of [rearAxle - tandem, rearAxle + tandem, rearAxle + wheelbase]) wheel(r, R, R);
+  poly([{ r: reach, y: edge }, { r: reach - 0.14, y: edge + height * 0.5 }, { r: reach, y: edge + height }, { r: reach - 0.14, y: edge + height }, { r: reach - 0.28, y: edge + height * 0.5 }, { r: reach - 0.14, y: edge }], LINE);
+  // 俯視:上方為車頭,左右與駕駛所見相同
+  const cx = 122, cy = 92, h = (width / 2) * 30, dx = Math.cos(angle) * h, dy = Math.sin(angle) * h;
+  c.strokeStyle = DARK; c.lineWidth = 8; c.beginPath(); c.moveTo(cx, cy - 34); c.lineTo(cx, cy + 34); c.stroke();
+  c.strokeStyle = LINE; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath(); c.moveTo(cx - dx, cy + dy); c.lineTo(cx + dx, cy - dy); c.stroke();
+  if (Math.abs(angle) > 0.09) { const k = Math.sign(angle), ex = cx - k * (dx + 12), ey = cy + k * dy; c.fillStyle = SOIL; c.beginPath(); c.moveTo(ex - k * 12, ey); c.lineTo(ex, ey - 9); c.lineTo(ex, ey + 9); c.closePath(); c.fill(); }
+});
 const tilt = (v: number, up: string, down: string, flat: string) => { const a = Math.round(Math.abs(v)); return a ? `${v > 0 ? up : down} ${a}°` : `${flat} 0°`; };
 /** 駕駛艙螢幕:每秒重畫約 10 次,內容都是真實狀態。 */
 export class CabScreen {

@@ -164,19 +164,19 @@ describe('裝載機', () => {
   });
 });
 
-describe('四台機具一起', () => {
+describe('全部機具一起', () => {
   it.each([1, 2, 3])('隨意操作不互相穿過、土量守恆、無異常(種子 %i)', (seed) => {
     const s = new Site(params, 0.25, desertLand), r = rng(seed), before = s.totalVolume(), pick = () => Math.round(r() * 2.4 - 1.2);
     for (let k = 0; k < 90; k++) {
       const e = { boom: pick(), stick: pick(), bucket: pick(), swing: pick(), drive: r() < 0.3 ? pick() : 0, turn: 0 };
-      const t = { drive: pick(), steer: pick(), bed: pick() }, d = { drive: pick(), turn: pick(), blade: pick() }, l = { drive: pick(), steer: pick(), arm: pick(), tilt: pick() }, o = { drive: pick(), steer: pick(), shake: pick() };
-      for (let i = 0; i < 20; i++) s.step(e, dt, t, d, l, o);
+      const t = { drive: pick(), steer: pick(), bed: pick() }, d = { drive: pick(), turn: pick(), blade: pick() }, l = { drive: pick(), steer: pick(), arm: pick(), tilt: pick() }, o = { drive: pick(), steer: pick(), shake: pick() }, g = { drive: pick(), steer: pick(), blade: pick(), angle: pick() };
+      for (let i = 0; i < 20; i++) s.step(e, dt, t, d, l, o, g);
       for (const v of VEHICLES) expect(Math.max(...fleetContacts(v, s, params)), v).toBeLessThan(0.05);
     }
     expect(Math.abs(s.totalVolume() - before)).toBeLessThan(1e-6);
     for (const v of VEHICLES) { expect(Number.isFinite(s[v].y)).toBe(true); expect(Math.max(Math.abs(s[v].x), Math.abs(s[v].z))).toBeLessThanOrEqual(params.world.size / 2); }
   });
-  it.each(['dozer', 'loader', 'roller'] as const)('%s 困在坑裡時能拉回平地', (name) => {
+  it.each(['dozer', 'loader', 'roller', 'grader'] as const)('%s 困在坑裡時能拉回平地', (name) => {
     const s = new Site(params, 0.25, desertLand), t = s.terrain, v = s[name];
     for (let x = -5; x <= 5; x += 0.25) for (let z = -5; z <= 5; z += 0.25) t.cut(v.x + x, v.z + z, -3, Infinity);
     for (let i = 0; i < t.loose.length; i++) if (t.hard[i] < -0.5) t.loose[i] = 0;

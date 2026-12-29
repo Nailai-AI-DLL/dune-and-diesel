@@ -1,14 +1,15 @@
 import { t } from '../i18n';
 import * as THREE from 'three/webgpu';
 import type { Params } from '../config/params';
-import type { DozerCommand, LoaderCommand, RollerCommand } from '../sim/command';
+import type { DozerCommand, GraderCommand, LoaderCommand, RollerCommand } from '../sim/command';
 import { bladeHeight, type DozerState } from '../sim/dozer';
+import { moldboardHeight, type GraderState } from '../sim/grader';
 import { bucketPin, type LoaderState } from '../sim/loader';
 import type { RollerState } from '../sim/roller';
 import { dirtyGlass } from './cabGlass';
 import { pedals } from './cabMotion';
 import { armConsole, chair, Instruments, Joystick, lampSkin, Pedal, seal, skins, slopes, SteeringWheel, switches, tremble, type CabFeel } from './cabParts';
-import { dozerPicture, loaderPicture, rollerPicture } from './cabScreen';
+import { dozerPicture, graderPicture, loaderPicture, rollerPicture } from './cabScreen';
 import { block, Kit, pipe, rod, slab, soften } from './machineParts';
 
 /** 艙內尺寸,與外部艙殼(machineFittings 的 cabin)相同:半寬、半深、窗台與頂框高度 */
@@ -16,7 +17,7 @@ export interface Room { half: number; depth: number; sill: number; top: number }
 /** 操作台左右位置 */
 const ARM = 0.33;
 
-/** 推土機、裝載機與壓路機共用的座艙:四柱、門板、車頂、座椅、右側操作台與髒玻璃。原點在艙底中央。 */
+/** 推土機、裝載機、壓路機與平地機共用的座艙:四柱、門板、車頂、座椅、右側操作台與髒玻璃。原點在艙底中央。 */
 function room(group: THREE.Group, o: Room, seed: number, leftStick: boolean) {
   const s = skins(), k = new Kit(), { half: w, sill, top } = o, d = o.depth / 2, W = w - 0.045;
   for (const a of [-1, 1]) {
@@ -155,6 +156,36 @@ export class RollerCab {
       mode: t(s.shaking ? 'cab.shake' : backing ? 'cab.reverse' : kmh > 0.5 ? 'cab.drive' : 'cab.stop'), moving: kmh > 0.5, ...slopes(this.group),
       picture: rollerPicture(rearAxle, wheelRadius, hitch, rearAxle + wheelbase, drum.radius, s.travel / drum.radius, s.buzz),
       amount: { label: t('cab.firm'), value: s.firm, full: 1, text: `${Math.round(s.firm * 100)}%` }, effort: feel.load, reading: { label: t('cab.speed'), text: `${Math.round(kmh)} km/h` },
+    }, dt, jitter);
+  }
+}
+
+/** 平地機駕駛艙:方向盤與前進倒退撥桿;右桿前後升降刮刀、左右轉刀的斜角 */
+export class GraderCab {
+  readonly group = new THREE.Group(); readonly eye = new THREE.Vector3(0, 1.4, -0.02);
+  readonly steering: SteeringWheel; readonly right: Joystick; readonly gas: Pedal; readonly brake: Pedal; readonly panel: Instruments;
+  readonly lamps = { reverse: lampSkin(0x4fb4ff), blade: lampSkin(0xffb02e), full: lampSkin(0xff5a2a) };
+  private time = 0;
+  constructor(private cfg: Params['grader'], o: Room) {
+    const s = skins(), k = new Kit();
+    room(this.group, o, 20, false);
+    this.steering = new SteeringWheel(this.group, 0, 0.88, 0.34, 0.185, 34, 0.26, { knob: true, stalk: true });
+    k.add(s.plastic, slab(soften([[0.4, 0.08], [0.4, 0.5], [0.45, 0.66], [0.55, 0.68], [0.6, 0.6], [0.6, 0.08]], 0.05), 0.13, 0.02)).into(this.group);
+    this.right = new Joystick(this.group, -ARM);
+    this.gas = new Pedal(this.group, -0.16, 0.09, 0.42, 0.075, 0.19); this.brake = new Pedal(this.group, 0.15, 0.11, 0.42, 0.11, 0.12);
+    this.panel = panel(this.group, o, Object.values(this.lamps));
+    seal(this.group);
+  }
+  update(cmd: GraderCommand, s: GraderState, feel: CabFeel, dt: number) {
+    const { speed, blade } = this.cfg, p = pedals(cmd.drive, s.vel.drive), jitter = (k: number) => tremble(this.time, k, feel), kmh = Math.abs(s.vel.drive) * 3.6, backing = s.vel.drive < -0.1, edge = moldboardHeight(s, this.cfg), grading = edge < 0.1 && s.vel.drive > 0.1;
+    this.time += dt;
+    this.steering.update(s.steer * 7, p.gear, dt, jitter(0));
+    this.right.update(-cmd.blade, cmd.angle, dt, jitter(1), jitter(2));
+    this.gas.update(p.gas, dt); this.brake.update(p.brake, dt);
+    this.panel.update([0.2 + 0.65 * feel.load, 0.02 + 0.93 * (kmh / 3.6 / speed.drive)], [backing, cmd.blade !== 0 || cmd.angle !== 0, s.heap > blade.capacity * 0.95], {
+      mode: t(backing ? 'cab.reverse' : grading ? 'cab.grade' : kmh > 0.5 ? 'cab.drive' : cmd.blade || cmd.angle ? 'cab.work' : 'cab.stop'), moving: kmh > 0.5, ...slopes(this.group),
+      picture: graderPicture(this.cfg, edge, s.angle),
+      amount: { label: t('cab.moldLoad'), value: s.heap, full: blade.capacity }, effort: feel.load, reading: { label: t('cab.moldEdge'), text: `${Math.round(edge * 100) || 0} cm` },
     }, dt, jitter);
   }
 }

@@ -94,7 +94,22 @@ try {
   await key('keydown', 'Digit5'); await key('keyup', 'Digit5'); await sleep(200); await key('keydown', 'KeyI'); await sleep(150); await key('keyup', 'KeyI'); await key('keydown', 'KeyW'); await sleep(3500); await key('keyup', 'KeyW');
   check('5 換到壓路機,I 振動、W 前進會壓實鬆土', await p.run(`__game.active==='roller'&&__game.site.roller.shaking&&__game.feel.now.buzz>0&&${rolled}>50`), `${await p.run(rolled)} 格`); await picture('roller');
   await p.run('__game.menu.host.home()'); await sleep(900); check('振動中回首頁,壓路機停止振動', await p.run('__game.site.roller.buzz===0')); await p.run(`__game.menu.host.play('roller')`); await key('keydown', 'KeyI'); await sleep(400); await key('keyup', 'KeyI');
-  await key('keydown', 'KeyE'); await key('keyup', 'KeyE'); await sleep(900); check('換到下一台後,壓路機停止振動', await p.run(`__game.active==='excavator'&&__game.site.roller.buzz===0`));
+  await key('keydown', 'KeyE'); await key('keyup', 'KeyE'); await sleep(900); check('換到下一台後,壓路機停止振動', await p.run(`__game.active==='grader'&&__game.site.roller.buzz===0`));
+
+  // 平地機:真的按鍵操作,刮平土堆;滑鼠模式按住左鍵放刀、點右鍵換邊
+  await p.run(`{const g=__game.site,r=g.grader;for(let k=0;k<60;k++)g.terrain.deposit(r.x,r.z+5+k*.1,.06,1,1)}`); await sleep(600);
+  const tall = `(()=>{const g=__game.site,q=window.__at??={x:g.grader.x,z:g.grader.z};let m=0;for(let k=5;k<9;k+=.25)m=Math.max(m,g.terrain.raised(q.x,q.z+k));return m})()`, high = await p.run(tall);
+  await key('keydown', 'Digit6'); await key('keyup', 'Digit6'); await key('keydown', 'KeyI'); await sleep(700); await key('keyup', 'KeyI'); await sleep(300); await key('keydown', 'KeyW'); await sleep(7500); await key('keyup', 'KeyW');
+  const flat = await p.run(tall); check('6 換到平地機,I 放刀、W 前進會刮平土堆', await p.run(`__game.active==='grader'&&__game.site.grader.travel>8`) && flat < high * 0.6, `${high.toFixed(2)} → ${flat.toFixed(2)} 公尺`); await picture('grader');
+  await key('keydown', 'KeyL'); await sleep(900); await key('keyup', 'KeyL'); check('L 讓土改往右排', await p.run('__game.site.grader.angle<0.1'));
+  await key('keydown', 'KeyL'); await sleep(900); await key('keyup', 'KeyL'); await p.run('__game.menu.host.change({simple:true})'); const side = await p.run('__game.site.grader.angle'); await sleep(1800); check('滑鼠模式放開左鍵時刀升起,排土方向沿用原本的', await p.run('__game.site.grader.lift>0.3&&__game.site.grader.angle<-0.3'), side.toFixed(2));
+  const mouse = (type, button) => p.run(`document.querySelector('canvas').dispatchEvent(new (${type.startsWith('mouse') ? 'MouseEvent' : 'PointerEvent'})('${type}',{button:${button},buttons:${type.endsWith('down') ? (button ? 2 : 1) : 0},pointerId:1,clientX:500,clientY:400,bubbles:true}))`);
+  const before = await p.run('__game.site.grader.angle'); await mouse('mousedown', 2); await mouse('mouseup', 2); await sleep(2200); check('滑鼠模式點右鍵換邊排土', before * await p.run('__game.site.grader.angle') < 0, `${side.toFixed(2)}、${before.toFixed(2)} → ${(await p.run('__game.site.grader.angle')).toFixed(2)}`);
+  // 換邊後重新整理並繼續,排土方向不變
+  await mouse('mousedown', 2); await mouse('mouseup', 2); await sleep(2200); const kept = await p.run('__game.site.grader.angle'); await p.run('__game.autosave.flush()'); await p.reload(); await p.run('__game.menu.host.play()'); await sleep(2500);
+  check('滑鼠模式換邊後重新整理,刀不會自己轉回去', kept < -0.3 && await p.run(`__game.active==='grader'&&__game.site.grader.angle<-0.3`), `${kept.toFixed(2)} → ${(await p.run('__game.site.grader.angle')).toFixed(2)}`);
+  await mouse('pointerdown', 0); await sleep(1500); check('滑鼠模式按住左鍵放刀', await p.run('Math.abs(__game.site.grader.lift)<0.03')); await p.run('__game.menu.host.home()'); await sleep(1200); await mouse('pointerup', 0);
+  await p.run('__game.menu.host.change({simple:false})'); await p.run(`__game.menu.host.play('grader')`); await sleep(400); await key('keydown', 'KeyE'); await key('keyup', 'KeyE'); await sleep(300); check('平地機的下一台回到挖土機', await p.run(`__game.active==='excavator'`));
 
   // 每種語言、每個畫面、三種視窗大小:文字不超出按鈕,內容不超出視窗,捲動後看得到全部
   const bad = [];
@@ -102,9 +117,9 @@ try {
   for (const [w, h] of [[1440, 860], [1024, 600], [760, 560]]) { await size(w, h); for (let l = 0; l < 5; l++) {
     await p.run(`__game.menu.open('settings')`); await p.run(`document.querySelector('.fields .choice').children[${l}].click()`); const lang = await p.run('document.documentElement.lang');
     for (const s of ['home', 'select', 'how', 'settings', 'fresh', 'pause', 'photo']) { await p.run(`__game.menu.open('${s}')`); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} ${s} ${r}`); if (w === 1440) await picture(`${s}-${lang}`); }
-    // 操作中的按鍵提示,五台機具與兩種操作方式
+    // 操作中的按鍵提示,六台機具與兩種操作方式
     await p.run('__game.menu.host.play()'); await sleep(80);
-    for (const mode of [0, 1]) { for (const d of [1, 2, 3, 4, 5]) { await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'Digit${d}'}))`); await sleep(70); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} 提示${d}-${mode} ${r}`); const over = await p.run(`(()=>{const [a,b]=document.querySelectorAll('.hints .stick'),f=document.querySelector('.hints p').getBoundingClientRect(),q=(r)=>Math.min(r.right,f.right)-Math.max(r.left,f.left)>1&&Math.min(r.bottom,f.bottom)-Math.max(r.top,f.top)>1;return q(a.getBoundingClientRect())||q(b.getBoundingClientRect())})()`); if (over) bad.push(`${lang} ${w} 提示重疊`); if (w === 1440 && d === 1) await picture(`play${mode}-${lang}`); }
+    for (const mode of [0, 1]) { for (const d of [1, 2, 3, 4, 5, 6]) { await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'Digit${d}'}))`); await sleep(70); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} 提示${d}-${mode} ${r}`); const over = await p.run(`(()=>{const [a,b]=document.querySelectorAll('.hints .stick'),f=document.querySelector('.hints p').getBoundingClientRect(),q=(r)=>Math.min(r.right,f.right)-Math.max(r.left,f.left)>1&&Math.min(r.bottom,f.bottom)-Math.max(r.top,f.top)>1;return q(a.getBoundingClientRect())||q(b.getBoundingClientRect())})()`); if (over) bad.push(`${lang} ${w} 提示重疊`); if (w === 1440 && d === 1) await picture(`play${mode}-${lang}`); }
       await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'KeyT'}))`); await sleep(70); }
   } }
   check('五種語言的版面都放得下', !bad.length, bad.slice(0, 12).join('\n  '));
