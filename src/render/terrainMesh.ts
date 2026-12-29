@@ -71,15 +71,18 @@ export class TerrainMesh {
       // 未動過的地表最亮;露出的原生土依土質上色,越深越暗;鬆土依混合比例上色
       const dug = Math.max(0, t.origin[i] - t.hard[i]), cut = Math.min(1, dug * 4), dark = 1 - 0.2 * Math.min(1, dug / 5), loose = Math.min(1, t.loose[i] * 12);
       const native = CUT[t.kind(i, t.hard[i] - 1e-4)], m = Math.min(1.999, t.mix[i]), a = Math.floor(m), f = m - a;
+      // 壓實層:依填土的土質上色,比鬆土深一點、表面平滑
+      const pack = Math.min(1, t.packed[i] * 40), pm = Math.min(1.999, t.packedMix[i]), pa = Math.floor(pm), pf = pm - pa;
       for (let k = 0; k < 3; k++) {
-        const bare = 1 + (native[k] * dark - 1) * cut, fresh = LOOSE[a][k] * (1 - f) + LOOSE[a + 1][k] * f;
+        const firm = (CUT[pa][k] * 0.55 + LOOSE[pa][k] * 0.45) * (1 - pf) + (CUT[pa + 1][k] * 0.55 + LOOSE[pa + 1][k] * 0.45) * pf;
+        const plain = 1 + (native[k] * dark - 1) * cut, bare = plain + (firm - plain) * pack, fresh = LOOSE[a][k] * (1 - f) + LOOSE[a + 1][k] * f;
         col[o + k] = bare + (fresh - bare) * loose;
       }
       // 比周圍低的地方照到的天光較少
       const around = (t.top(gz * n + Math.max(0, gx - far)) + t.top(gz * n + Math.min(n - 1, gx + far)) + t.top(Math.max(0, gz - far) * n + gx) + t.top(Math.min(n - 1, gz + far) * n + gx)) / 4;
       const shade = 1 - Math.min(0.42, Math.max(0, around - y - 0.05) * 0.45);
       for (let k = 0; k < 3; k++) col[o + k] *= shade;
-      ground[v * 2] = Math.max(loose, cut * 0.75); ground[v * 2 + 1] = cut * (1 - loose) * 0.9 + loose * 0.3 * Math.min(1, m);
+      ground[v * 2] = Math.max(loose, cut * 0.75 * (1 - pack)); ground[v * 2 + 1] = cut * (1 - loose) * 0.9 + loose * 0.3 * Math.min(1, m);
       // 卸土區:淺色邊框,區內略深
       const edge = Math.max(Math.abs(pos[o] - this.zone.x), Math.abs(pos[o + 2] - this.zone.z)) - this.zone.half;
       if (edge < 0) {

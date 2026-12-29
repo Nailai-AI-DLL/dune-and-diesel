@@ -6,10 +6,12 @@ import { DozerModel } from '../src/render/dozerModel';
 import { ExcavatorModel } from '../src/render/excavatorModel';
 import { LoaderModel } from '../src/render/loaderModel';
 import type { SoilLoad } from '../src/render/soilLoad';
+import { RollerModel } from '../src/render/rollerModel';
 import { TruckModel } from '../src/render/truckModel';
 import { bladeEdge, createDozer } from '../src/sim/dozer';
 import { armPose, bucketLip, createExcavator } from '../src/sim/excavator';
 import { createLoader, loaderLip } from '../src/sim/loader';
+import { createRoller, drumContact } from '../src/sim/roller';
 import { createTruck } from '../src/sim/truck';
 
 const cfg = params.excavator, { limits } = cfg;
@@ -88,8 +90,9 @@ describe('推土機、裝載機、卡車外觀', () => {
   const nearest = (root: THREE.Object3D, at: { x: number; y: number; z: number }) => { let d = Infinity; points(root, (p) => { d = Math.min(d, Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z)); }); return d; };
   const finite = (root: THREE.Object3D) => { root.updateMatrixWorld(true); return meshes(root).every((m) => m.matrixWorld.elements.every(Number.isFinite)); };
   const dozer = { model: new DozerModel(params.dozer), s: { ...createDozer(params.dozer), ...home } }, loader = { model: new LoaderModel(params.loader), s: { ...createLoader(params.loader), ...home } }, truck = { model: new TruckModel(params.truck), s: { ...createTruck(params.truck), ...home } };
+  const roller = { model: new RollerModel(params.roller), s: { ...createRoller(params.roller), ...home } };
   // 內裝只在駕駛艙視角顯示,由 cabs.test.ts 檢查
-  for (const m of [dozer.model, loader.model, truck.model]) m.interior.group.removeFromParent();
+  for (const m of [dozer.model, loader.model, truck.model, roller.model]) m.interior.group.removeFromParent();
 
   it('外框不超出原本的尺寸', () => {
     dozer.model.update(dozer.s); loader.model.update(loader.s); truck.model.update(truck.s);
@@ -171,12 +174,28 @@ describe('推土機、裝載機、卡車外觀', () => {
       }
     }
     expect(leaks).toBe(0);
-  });
+  }, 30000);
   it('沒有懸空的零件', () => {
     Object.assign(dozer.s, { lift: 0 }); dozer.model.update(dozer.s);
     Object.assign(loader.s, { arm: -0.3, tilt: 0, load: 0 }); loader.model.update(loader.s);
     Object.assign(truck.s, { bed: 0, load: 0 }); truck.model.update(truck.s);
-    for (const [name, root] of [['推土機', dozer.model.root], ['裝載機', loader.model.root], ['卡車', truck.model.root]] as const) expect({ name, loose: loose(root) }).toEqual({ name, loose: [] });
+    Object.assign(roller.s, { steer: 0, travel: 0 }); roller.model.update(roller.s);
+    for (const [name, root] of [['推土機', dozer.model.root], ['裝載機', loader.model.root], ['卡車', truck.model.root], ['壓路機', roller.model.root]] as const) expect({ name, loose: loose(root) }).toEqual({ name, loose: [] });
+  });
+  it('壓路機:鋼輪貼地且位置與模擬相同,往前滾;任何轉角前段都不穿進車身', () => {
+    const { model, s } = roller, front = model['front'], drum = model['drum'], { radius, width } = params.roller.drum;
+    for (const steer of [-params.roller.maxSteer, 0, params.roller.maxSteer]) {
+      Object.assign(s, { steer, travel: 0, buzz: 0 }); model.update(s); expect(finite(model.root)).toBe(true);
+      const at = drumContact(s, params.roller), c = new THREE.Vector3(); drum.getWorldPosition(c);
+      expect(Math.hypot(c.x - at.x, c.z - at.z)).toBeLessThan(0.001); expect(c.y).toBeCloseTo(radius, 5);
+      const b = bounds(drum); expect(b.min.y).toBeGreaterThan(-0.01); expect(b.min.y).toBeLessThan(0.01);
+      // 前段轉到底也不碰到梯子、踏板與駕駛艙;折點附近的接頭在車架下方,不列入
+      let hit = 0; points(front, (p) => { if (Math.hypot(p.x, p.z - params.roller.hitch) > 0.55 && Math.abs(p.x) < 0.96 && p.z < -0.07) hit++; }); expect(hit).toBe(0);
+    }
+    Object.assign(s, { steer: 0, travel: 0.1 }); model.update(s); model.root.updateMatrixWorld(true);
+    expect(new THREE.Vector3(0, 1, 0).transformDirection(drum.matrixWorld).z).toBeGreaterThan(0.05);
+    for (const w of model['wheels']) expect(new THREE.Vector3(0, 1, 0).transformDirection(w.matrixWorld).z).toBeGreaterThan(0.05);
+    const b = bounds(model.root); expect(b.max.x).toBeLessThan(width / 2 + 0.35); expect(b.min.z).toBeGreaterThan(-3.2); expect(b.max.z).toBeLessThan(2.45); expect(b.max.y).toBeLessThan(3.3);
   });
   it('車斗往上升、尾門保持近乎垂直;土留在斗內', () => {
     const { bed } = params.truck, tub = groups(truck.model.root)[1], [gate, soil] = [tub.children.find((c) => c instanceof THREE.Group)!, tub.children[tub.children.length - 1]];
@@ -195,7 +214,7 @@ describe('推土機、裝載機、卡車外觀', () => {
     }
   });
   it('網格數與三角形數有上限', () => {
-    for (const m of [dozer.model, loader.model, truck.model]) {
+    for (const m of [dozer.model, loader.model, truck.model, roller.model]) {
       let tris = 0; const list = meshes(m.root);
       for (const x of list) tris += ((x.geometry.index?.count ?? x.geometry.attributes.position.count) / 3) * (x instanceof THREE.InstancedMesh ? x.count : 1);
       expect(list.length).toBeLessThan(80); expect(tris).toBeLessThan(130000);

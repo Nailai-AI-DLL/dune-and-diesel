@@ -23,17 +23,19 @@ export class MarkMap {
     const h = world / 2;
     this.camera = new THREE.OrthographicCamera(-h, h, h, -h, 0, 2);
     this.camera.position.z = 1;
-    // kind:0 抹平、1 履帶、2 輪胎
+    // kind:0 抹平、1 履帶、2 輪胎、3 鋼輪
     const kind = attribute<'float'>('kind', 'float'), { x: u, y: v } = uv();
     const side = abs(u.sub(0.5)).mul(2), edge = smoothstep(1, 0.86, side);
     const shoe = mix(float(0.4), float(1), smoothstep(0.16, 0.1, abs(v.sub(0.5))));
     // 輪胎:左右交錯的斜紋
     const lug = v.add(abs(u.sub(0.5)).mul(1.4)).add(step(0.5, u).mul(0.5)).fract();
     const tyre = mix(float(0.35), float(0.85), smoothstep(0.2, 0.12, abs(lug.sub(0.5))));
+    // 鋼輪:平滑的淺痕,兩側有一道較深的輪緣
+    const drum = mix(float(0.22), float(0.5), smoothstep(0.94, 0.985, side));
     const wipe = smoothstep(1, 0.6, uv().sub(0.5).length().mul(2));
     const pressed = step(0.5, kind), material = new THREE.MeshBasicNodeMaterial({ transparent: true, depthTest: false, depthWrite: false, fog: false });
-    material.colorNode = vec3(mix(shoe, tyre, step(1.5, kind)).mul(pressed));
-    material.opacityNode = mix(wipe, edge, pressed);
+    material.colorNode = vec3(mix(mix(shoe, tyre, step(1.5, kind)), drum, step(2.5, kind)).mul(pressed));
+    material.opacityNode = mix(wipe, mix(edge, smoothstep(1, 0.97, side), step(2.5, kind)), pressed);
     const g = new THREE.PlaneGeometry(1, 1);
     this.quads = new THREE.InstancedMesh(g, material, MAX);
     g.setAttribute('kind', this.kind);
@@ -55,7 +57,7 @@ export class MarkMap {
     const room = MAX - Math.min(stamps.length, MAX / 2);
     if (wiped.length > room * 2) this.waiting = wiped.slice(room * 2);
     for (let i = 0; i < wiped.length && n < room; i += 2) put(wiped[i], wiped[i + 1], 0, wipeSize, wipeSize, 0);
-    for (let i = 0; i < stamps.length && n < MAX; i++) { const s = stamps[i]; put(s.x, s.z, s.dir, s.width, PITCH * 1.04, s.tyre ? 2 : 1); }
+    for (let i = 0; i < stamps.length && n < MAX; i++) { const s = stamps[i]; put(s.x, s.z, s.dir, s.width, PITCH * 1.04, s.smooth ? 3 : s.tyre ? 2 : 1); }
     this.quads.count = n;
     this.quads.instanceMatrix.needsUpdate = this.kind.needsUpdate = true;
     const { renderer } = this, clear = renderer.autoClear;

@@ -3,6 +3,7 @@ import { params } from '../src/config/params';
 import { AutoSave, openSave } from '../src/save/autosave';
 import type { SiteStore } from '../src/save/siteStore';
 import { Autopilot } from '../src/sim/autopilot';
+import { fleetContacts } from '../src/sim/collide';
 import { idleCommand } from '../src/sim/command';
 import { desertLand } from '../src/sim/land';
 import { Site, type SiteState } from '../src/sim/site';
@@ -44,7 +45,7 @@ describe('工地存檔', () => {
     expect(b.totalVolume()).toBeCloseTo(a.totalVolume(), 2);
     // 還在崩落的格子都會重新檢查
     expect(b.terrain.activeCells).toBeGreaterThanOrEqual(a.terrain.activeCells);
-    for (const v of ['excavator', 'truck', 'dozer', 'loader'] as const) {
+    for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller'] as const) {
       const { vel, ...pose } = a[v], { vel: stopped, ...got } = b[v];
       expect(got).toEqual(pose); expect(Object.keys(stopped)).toEqual(Object.keys(vel)); expect(Object.values(stopped).every((x) => x === 0)).toBe(true);
     }
@@ -65,9 +66,48 @@ describe('工地存檔', () => {
     // 之後只需再存剛動過的那一塊
     expect(a.terrain.takeUnsaved().length).toBeLessThanOrEqual(4); expect(fresh().terrain.takeUnsaved()).toHaveLength(0); expect(n).toBeLessThan(a.terrain.hard.length / 10);
   });
+  it('在岩盤上振動壓實後,存檔仍接得回來', () => {
+    const a = new Site(params), t = a.terrain, rock = -params.soil.bedrock; (['excavator', 'truck', 'dozer', 'loader'] as const).forEach((v, i) => Object.assign(a[v], { x: -45, z: -40 + i * 12 }));
+    for (let x = -10; x <= 10; x += 0.25) for (let z = -10; z <= 10; z += 0.25) t.cut(x, z, rock);
+    let r = 3; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 40; i++) t.deposit(rnd() * 12 - 6, rnd() * 12 - 6, 0.3, 0.6);
+    for (let i = 0; i < 120; i++) a.step(idleCommand(), DT);
+    Object.assign(a.roller, { x: 0, z: 0, y: rock }); const before = a.totalVolume();
+    for (let i = 0; i < 180; i++) a.step(idleCommand(), DT, undefined, undefined, undefined, { drive: 1, steer: 0, shake: 1 });
+    expect(a.roller.travel).not.toBe(0); expect(t.hard.reduce((m, v) => Math.min(m, v), 0)).toBeGreaterThanOrEqual(rock - 1e-9);
+    expect(a.totalVolume()).toBeCloseTo(before, 5); expect(put(new Site(params), take(a))).toBe(true);
+  });
+  /** 壓路機出現之前的存檔:沒有它,也沒有壓實層 */
+  const older = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).roller; for (const t of s.tiles) { delete t.packed; delete t.packedMix; } return s; };
+  it('壓路機出現之前的存檔照樣接得回來,壓路機停在起點', () => {
+    const a = worked(), b = fresh(); expect(put(b, older(a))).toBe(true);
+    expect(b.totalVolume()).toBeCloseTo(a.totalVolume(), 2); expect(b.truck.load).toBe(6.5); expect(b.dug).toBe(a.dug);
+    expect(b.roller).toMatchObject(params.roller.start);
+  });
+  it('舊存檔裡壓路機的起點被挖成坑或停著別台時,改放到附近平地', () => {
+    const { x, z } = params.roller.start;
+    const pit = worked(); for (let i = -6; i <= 6; i += 0.5) for (let j = -6; j <= 6; j += 0.5) pit.terrain.cut(x + i, z + j, -3);
+    const parked = worked(); Object.assign(parked.truck, { x: x + 1, z });
+    for (const a of [pit, parked]) {
+      const b = fresh(); expect(put(b, older(a))).toBe(true);
+      expect(Math.hypot(b.roller.x - x, b.roller.z - z)).toBeGreaterThan(3); expect(b.terrain.topAt(b.roller.x, b.roller.z)).toBeGreaterThan(-0.6);
+      expect(Math.max(...fleetContacts('roller', b, params))).toBeLessThan(0);
+    }
+  });
+  it('壓實的地面接得回來;接續時不會自己振動', () => {
+    const a = fresh(), t = a.terrain, r = a.roller; Object.assign(a.truck, { x: 30 });
+    for (let k = 0; k < 40; k++) t.deposit(r.x, r.z + 4 + k * 0.2, 0.3, 1.2, 2);
+    for (let i = 0; i < 900; i++) a.step(idleCommand(), DT, undefined, undefined, undefined, { drive: 1, steer: 0, shake: 1 });
+    const n = t.packed.filter((v) => v > 0).length; expect(n).toBeGreaterThan(20); expect(r.shaking).toBe(true);
+    const saved = take(a), b = fresh(); expect(put(b, saved)).toBe(true);
+    expect(b.terrain.packed).toEqual(t.packed); t.packed.forEach((v, i) => { if (v > 0) expect(b.terrain.packedMix[i]).toBe(t.packedMix[i]); });
+    expect(b.roller.shaking).toBe(false); expect(b.roller.x).toBe(r.x);
+    // 沒壓過的地塊不多存
+    expect(saved.tiles.some((q) => q.packed)).toBe(true); expect(take(worked()).tiles.every((q) => !q.packed)).toBe(true);
+    for (const spoil of [(q: TileSave) => { q.packed![0] = NaN; }, (q: TileSave) => { delete q.packedMix; }, (q: TileSave) => { q.packed = q.packed!.slice(1); }]) { const s = take(a); spoil(s.tiles.find((q) => q.packed)!); expect(put(fresh(), s)).toBe(false); }
+  });
   it('損壞或對不上地圖的存檔一律拒絕,工地保持原樣', () => {
     const good = worked(), bad: [string, (s: Snapshot) => void][] = [
-      ['位置不是數字', (s) => { s.state.fleet.truck.x = NaN; }], ['機具在場外', (s) => { s.state.fleet.loader.z = 500; }], ['少一台', (s) => { delete (s.state.fleet as Partial<SiteState['fleet']>).dozer; }],
+      ['位置不是數字', (s) => { s.state.fleet.truck.x = NaN; }], ['機具在場外', (s) => { s.state.fleet.loader.z = 500; }], ['壓路機壞掉', (s) => { s.state.fleet.roller.steer = NaN; }], ['少一台', (s) => { delete (s.state.fleet as Partial<SiteState['fleet']>).dozer; }],
       ['少欄位', (s) => { delete (s.state.fleet.excavator as { boom?: number }).boom; }], ['速度壞掉', (s) => { s.state.fleet.excavator.vel = null as never; }],
       ['高度壞掉', (s) => { s.tiles[0].hard[0] = NaN; }], ['格子超出', (s) => { s.tiles[0].at[0] = 1e9; }], ['長度不同', (s) => { s.tiles[0].loose = s.tiles[0].loose.slice(1); }],
       ['負的鬆土', (s) => { s.tiles[0].loose[0] = -1; }], ['地圖不同', (s) => { s.state.map.land[100] += 0.5; }], ['格子大小不同', (s) => { s.state.map.n = 512; }],

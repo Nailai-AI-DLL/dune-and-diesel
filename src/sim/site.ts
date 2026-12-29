@@ -1,12 +1,13 @@
 import type { Params } from '../config/params';
 import { bodyToWorld, support } from './chassis';
 import { fleetContacts, VEHICLES, type Fleet, type VehicleName } from './collide';
-import { idleDozerCommand, idleLoaderCommand, idleTruckCommand, type DozerCommand, type ExcavatorCommand, type LoaderCommand, type TruckCommand } from './command';
+import { idleDozerCommand, idleLoaderCommand, idleRollerCommand, idleTruckCommand, type DozerCommand, type ExcavatorCommand, type LoaderCommand, type RollerCommand, type TruckCommand } from './command';
 import { bladeEdge, createDozer, stepDozer, WALL, type DozerState } from './dozer';
 import { bucketLip, bucketOpening, createExcavator, eachContact, stepExcavator, type ExcavatorState, type Lip } from './excavator';
 import { SOIL, type Land } from './land';
 import { createLoader, loaderLip, stepLoader, type LoaderState } from './loader';
 import { findFlatSpot } from './recover';
+import { createRoller, drumContact, stepRoller, type RollerState } from './roller';
 import { DeformableTerrain, type MapSample, type TileSave } from './terrain';
 import { bedLevel, bedToWorld, createTruck, stepTruck, toBed, type TruckState } from './truck';
 
@@ -15,8 +16,8 @@ export type { VehicleName } from './collide';
 /** 空中的一小團土。 */
 export interface Clod { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; volume: number; mix: number }
 
-/** 這一步發生的事,供聲音與特效使用,不影響模擬。cut 切土、land 落地、bed 落進車斗、slide 坡面滑落 */
-export interface Happening { kind: 'cut' | 'land' | 'bed' | 'slide'; x: number; y: number; z: number; volume: number; /** 土質,見 land.ts */ mix: number }
+/** 這一步發生的事,供聲音與特效使用,不影響模擬。cut 切土、land 落地、bed 落進車斗、slide 坡面滑落、press 鬆土被壓實 */
+export interface Happening { kind: 'cut' | 'land' | 'bed' | 'slide' | 'press'; x: number; y: number; z: number; volume: number; /** 土質,見 land.ts */ mix: number }
 
 /** 地形以外的工地狀態;地形分塊另存 */
 export interface SiteState { map: MapSample; fleet: Fleet; clods: Clod[]; gone: number; dug: number }
@@ -47,13 +48,14 @@ function load(s: { load: number; mix: number }, volume: number, mix: number): vo
   s.load += volume;
 }
 
-/** 整個工地:地形、四台機具、空中的土、已離場的土。土量在這幾處之間搬移,總和不變。 */
+/** 整個工地:地形、五台機具、空中的土、已離場的土。土量在這幾處之間搬移,總和不變。 */
 export class Site {
   readonly terrain: DeformableTerrain;
   readonly excavator: ExcavatorState;
   readonly truck: TruckState;
   readonly dozer: DozerState;
   readonly loader: LoaderState;
+  readonly roller: RollerState;
   /** 場外卸土區中心與半邊長 */ readonly zone: { x: number; z: number; half: number };
   /** 在卸土區離場的土量 */ gone = 0;
   clods: Clod[] = [];
@@ -69,6 +71,7 @@ export class Site {
     this.truck = createTruck(p.truck);
     this.dozer = createDozer(p.dozer);
     this.loader = createLoader(p.loader);
+    this.roller = createRoller(p.roller);
     const half = p.zone.size / 2, away = p.world.size / 2 - p.zone.inset - half;
     this.zone = { x: -away, z: away, half };
     this.terrain = new DeformableTerrain(p.world.size, cell, p.soil, land?.(p.world.size, this.zone));
@@ -76,18 +79,20 @@ export class Site {
 
   /** 地形以外的完整複本 */
   save(): SiteState {
-    const { excavator, truck, dozer, loader } = this;
-    return { map: this.terrain.sample(), fleet: structuredClone({ excavator, truck, dozer, loader }), clods: this.clods.map((c) => ({ ...c })), gone: this.gone, dug: this.dug };
+    const { excavator, truck, dozer, loader, roller } = this;
+    return { map: this.terrain.sample(), fleet: structuredClone({ excavator, truck, dozer, loader, roller }), clods: this.clods.map((c) => ({ ...c })), gone: this.gone, dug: this.dug };
   }
   /** 接續存檔。內容不符或損壞時不做任何改變並回傳 false。只能用在剛建立的工地。 */
   load(state: unknown, tiles: readonly unknown[]): boolean {
     const s = state as SiteState, ground = tiles as readonly TileSave[], half = this.p.world.size / 2, like: Omit<Clod, 'id'> = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, volume: 0, mix: 0 };
     const inside = (q: { x: number; z: number }) => Math.abs(q.x) < half && Math.abs(q.z) < half;
     if (!s || typeof s !== 'object' || !this.terrain.fits(s.map, ground) || !Number.isFinite(s.gone) || !Number.isFinite(s.dug)) return false;
-    if (!VEHICLES.every((v) => sameShape(s.fleet?.[v], this[v]) && inside(s.fleet[v]))) return false;
+    // 壓路機是後來加入的,之前的存檔沒有它
+    const known = VEHICLES.filter((v) => v !== 'roller' || (s.fleet && 'roller' in s.fleet));
+    if (!known.every((v) => sameShape(s.fleet?.[v], this[v]) && inside(s.fleet[v]))) return false;
     if (!Array.isArray(s.clods) || !s.clods.every((c) => sameShape(c, like))) return false;
     this.terrain.load(ground);
-    for (const v of VEHICLES) {
+    for (const v of known) {
       const { vel, ...rest } = structuredClone(s.fleet[v]);
       // 接續時機具都是停著的
       Object.assign(this[v], rest);
@@ -95,12 +100,21 @@ export class Site {
     }
     this.clods = s.clods.map((c) => ({ ...c, id: this.nextId++ }));
     this.gone = s.gone; this.dug = s.dug;
+    Object.assign(this.roller, { shaking: false, buzz: 0 });
+    if (!known.includes('roller')) this.arrive();
     return true;
+  }
+
+  /** 接續舊存檔時壓路機第一次出現:起點已被挖開或停著別台機具時,改放到附近的平地 */
+  private arrive(): void {
+    const { p, terrain, roller: s } = this, cfg = p.roller, at = support(s.x, s.z, s.heading, cfg.halfLength, cfg.halfTrack, terrain);
+    if (Math.abs(terrain.raised(s.x, s.z)) < 0.3 && at.slope < p.recover.maxSlope && at.rough < p.recover.maxRough && this.touching('roller')().every((v) => v < -0.5)) return;
+    this.recover('roller');
   }
 
   private touching = (name: VehicleName) => () => fleetContacts(name, this, this.p);
 
-  step(cmd: ExcavatorCommand, dt: number, truckCmd: TruckCommand = idleTruckCommand(), dozerCmd: DozerCommand = idleDozerCommand(), loaderCmd: LoaderCommand = idleLoaderCommand()): void {
+  step(cmd: ExcavatorCommand, dt: number, truckCmd: TruckCommand = idleTruckCommand(), dozerCmd: DozerCommand = idleDozerCommand(), loaderCmd: LoaderCommand = idleLoaderCommand(), rollerCmd: RollerCommand = idleRollerCommand()): void {
     this.engaged = false;
     this.stirred = 0;
     stepExcavator(this.excavator, cmd, this.p, this.terrain, dt, (a, b, cutting) => this.sweep(a, b, cutting), this.touching('excavator'));
@@ -111,6 +125,7 @@ export class Site {
     }
     this.doze(dozerCmd, dt);
     this.scoop(loaderCmd, dt);
+    this.compact(rollerCmd, dt);
     this.crush();
     this.updateResistance(dt);
     this.pour(dt);
@@ -255,6 +270,21 @@ export class Site {
     if (stirred > 1e-5) this.note('cut', x, t.heightAt(x, z), z, stirred, t.mixAt(x, z));
   }
 
+  /** 壓路機:鋼輪滾過的鬆土逐次壓實、整平。只在前進或後退時有作用,原地振動不會挖洞。 */
+  private compact(cmd: RollerCommand, dt: number): void {
+    const s = this.roller, t = this.terrain, cfg = this.p.roller, { still, shaking, patch } = cfg, before = s.travel;
+    stepRoller(s, cmd, this.p, t, dt, this.touching('roller'));
+    const travel = s.travel - before, d = Math.abs(travel);
+    if (d === 0) return;
+    const at = drumContact(s, cfg), k = (a: number, b: number) => a + (b - a) * s.buzz, ahead = Math.sign(travel) * patch * 0.25;
+    // 壓到的範圍略偏行進方向,鋼輪後方就是壓好的地面
+    const spot = { ...at, x: at.x + Math.sin(at.heading) * ahead, z: at.z + Math.cos(at.heading) * ahead }, share = (rate: number) => 1 - Math.exp((-d / patch) * rate);
+    const got = t.press(spot, cfg.drum.width, patch, cfg.reach, share(k(still.level, shaking.level)), share(k(still.rate, shaking.rate)), k(still.depth, shaking.depth), k(still.shave, shaking.shave) * d);
+    if (!got) return;
+    s.firm += (1 - Math.min(1, got.loose / 0.2) - s.firm) * (1 - Math.exp(-d / 0.4));
+    if (got.volume > 1e-5) this.note('press', at.x, t.heightAt(at.x, at.z), at.z, got.volume, got.mix);
+  }
+
   /** 裝載機倒土:斗口越朝下,留得住的土越少。 */
   private tip(dt: number): void {
     const s = this.loader, cfg = this.p.loader, { capacity, spillStart, spillEnd, pourMax, pourTime } = cfg.bucket, tilt = s.tilt + s.pitch;
@@ -378,10 +408,12 @@ export class Site {
       excavator: { halfLength: p.excavator.trackHalfLength + 0.4, halfWidth: p.excavator.trackGauge / 2 + 0.3, edgeMargin: p.world.edgeMargin, maxSlope: p.excavator.maxSlope },
       dozer: { halfLength: p.dozer.blade.reach + 0.3, halfWidth: p.dozer.blade.width / 2, edgeMargin: p.dozer.edgeMargin, maxSlope: p.dozer.maxSlope },
       loader: { halfLength: 2.8, halfWidth: p.loader.bucket.width / 2, edgeMargin: p.loader.edgeMargin, maxSlope: p.loader.maxSlope },
+      roller: { halfLength: 2.5, halfWidth: p.roller.drum.width / 2 + 0.1, edgeMargin: p.roller.edgeMargin, maxSlope: p.roller.maxSlope },
     }[name];
     if (name === 'truck') { this.truck.bed = 0; this.truck.steer = 0; }
     else if (name === 'dozer') Object.assign(this.dozer, { lift: p.dozer.blade.initial, heap: 0, ease: 1, grade: 0, bank: 0, trim: 0 });
     else if (name === 'loader') Object.assign(this.loader, p.recover.carry, { steer: 0, ease: 1 });
+    else if (name === 'roller') Object.assign(this.roller, { steer: 0, shaking: false, buzz: 0 });
     else Object.assign(this.excavator, p.recover.arm, { swing: 0, ease: 1 });
     const place = (x: number, z: number) => {
       const fit = support(x, z, s.heading, f.halfLength, f.halfWidth, terrain);

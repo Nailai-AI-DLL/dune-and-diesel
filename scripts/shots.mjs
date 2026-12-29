@@ -37,6 +37,10 @@ const CLOSE = {
   exSide: near('excavator', [10, 2.6, 4], [0, 2.1, 1.8]), exCab: near('excavator', [3.6, 2.6, 3], [0.6, 2.1, 0.3]), exArm: near('excavator', [3, 6, 5.5], [0, 4.8, 4]),
   exBucket: near('excavator', [2.2, 2.6, 3.2], [0, 1.5, 6]), exRear: near('excavator', [3.4, 3, -5], [0, 1.9, -1.6]), exTrack: near('excavator', [3.6, 1, 2.6], [0, 0.7, 0]),
   dzSide: near('dozer', [6, 2.4, 3.4], [0, 1.2, 0.6]), dzFront: near('dozer', [-3, 2.2, 6.4], [0, 1, 1.4]), dzRear: near('dozer', [-3.6, 3, -4.6], [0, 1.2, -0.2]), dzCab: near('dozer', [2.6, 2.7, 1.6], [0, 1.8, 0.2]),
+  rlSide: near('roller', [6, 2.4, 3.2], [0, 1, 0]), rlFront: near('roller', [-3, 2.2, 5.8], [0, 0.9, 0.8]), rlRear: near('roller', [-3.4, 2.8, -5.4], [0, 1.2, -0.8]), rlCab: near('roller', [2.7, 2.5, 1.7], [0, 1.6, -0.4]),
+  rlDrum: near('roller', [2.6, 1.3, 3.6], [0, 0.7, 1.3]), rlTurn: `g.site.roller.steer=.58;` + near('roller', [4, 5, 5], [0, 0.8, 0]),
+  // 鬆土鋪成長條,右半壓過幾趟
+  rlWork: `{const T=g.site.terrain,s=g.site.roller;for(let i=0;i<320;i++)T.deposit(18+Math.random()*5,-20+Math.random()*16,.08,.5,1);Object.assign(s,{x:19.4,z:-24,heading:0,shaking:true});const go=()=>{for(let k=0;k<4;k++){for(let i=0;i<900;i++)g.site.step({stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0},1/60,undefined,undefined,undefined,{drive:k%2?-1:1,steer:0,shake:1})}s.z=-25;s.vel.drive=0};go();}` + near('roller', [1.5, 4.2, 20], [1.6, 0, 8]),
   ldSide: near('loader', [7, 2.4, 3], [0, 1.2, 0.6]), ldFront: near('loader', [-3.4, 2.6, 7], [0, 1.1, 2]), ldRear: near('loader', [-4, 3, -6], [0, 1.4, -1]), ldCab: near('loader', [3, 2.4, 1.4], [0, 1.6, -0.2]),
   tkSide: near('truck', [8.5, 2.6, 4], [0, 1.4, 0.3]), tkFront: near('truck', [-3.4, 2.4, 8], [0, 1.5, 2]), tkRear: near('truck', [-5, 3.4, -7], [0, 1.4, -1]), tkCab: near('truck', [3.6, 2.4, 5.4], [0, 1.6, 2.8]),
 };
@@ -54,7 +58,8 @@ const ride = (digit, yaw, pitch, keys = '', more = '') => `for(const t of ['keyd
 for (const name of Object.keys(CLOSE)) if (/^in[A-Z]/.test(name)) CLOSE[name] = `for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'Digit1'}));` + CLOSE[name];
 Object.assign(CLOSE, {
   tkIn: ride(2, 0, 0.25), tkDown: ride(2, -0.1, 0.75), tkTurn: ride(2, 0, 0.45, 'KeyW KeyA'), tkBed: ride(2, -0.4, 0.6, 'KeyK', 'g.site.truck.load=8;'), tkRight: ride(2, -0.9, 0.25), tkLeft: ride(2, 1.1, 0.2), tkBack: ride(2, 2.6, 0.1), tkScreen: ride(2, -0.75, 0.5, '', 'g.rig.cabFov=35;'),
-  dzIn: ride(3, 0, 0.25), dzDown: ride(3, 0, 0.8), dzPush: ride(3, 0, 0.45, 'KeyW KeyI'), dzRight: ride(3, -0.75, 0.25), dzLeft: ride(3, 1, 0.2), dzBack: ride(3, 2.4, 0.15), dzScreen: ride(3, -0.75, 0.2, '', 'g.rig.cabFov=35;'),
+  dzIn: ride(3, 0, 0.25), dzDown: ride(3, 0, 0.8), dzPush: ride(3, 0, 0.45, 'KeyW KeyI'), dzRight: ride(3, -0.75, 0.25), dzLeft: ride(3, 1, 0.2), dzBack: ride(3, 2.4, 0.15), rlIn: ride(5, 0, 0.25), rlDown: ride(5, 0, 0.8), rlShake: ride(5, 0, 0.5, 'KeyW KeyA KeyI'), rlRight: ride(5, -0.75, 0.25), rlLeft: ride(5, 1, 0.2), rlBack: ride(5, 2.4, 0.15), rlScreen: ride(5, -0.75, 0.2, 'KeyI KeyW', 'g.rig.cabFov=35;'),
+  dzScreen: ride(3, -0.75, 0.2, '', 'g.rig.cabFov=35;'),
   ldIn: ride(4, 0, 0.25), ldDown: ride(4, 0, 0.8), ldTurn: ride(4, 0, 0.45, 'KeyW KeyD KeyK KeyJ'), ldRight: ride(4, -0.75, 0.25), ldLeft: ride(4, 1, 0.2), ldBack: ride(4, 2.4, 0.15), ldScreen: ride(4, -0.75, 0.2, '', 'g.rig.cabFov=35;'),
 });
 // 斗內的土近看:full 為載量比例、mix 為土質(0 沙、1 土、2 碎石)

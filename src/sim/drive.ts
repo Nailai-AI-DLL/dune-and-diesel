@@ -7,6 +7,7 @@ export interface WheelCfg {
   wheelbase: number; rearAxle: number; halfLength: number; halfTrack: number;
   speed: { drive: number; reverse: number }; ramp: { start: number; brake: number; coast: number };
   maxSteer: number; steerRate: number; steerFade: number; maxSlope: number; maxRough: number; settleRate: number; edgeMargin: number;
+  /** 中折轉向的折點位置;省略為前輪轉向 */ hitch?: number;
 }
 export interface WheelState extends Pose { /** 前方太陡或太崎嶇而停下 */ steep: boolean; steer: number; travel: number; vel: { drive: number } }
 interface PathCfg { halfLength: number; halfTrack: number; maxSlope: number; maxRough: number; edgeMargin: number; speed: { drive: number } }
@@ -18,7 +19,8 @@ const outside = (s: { x: number; z: number }, size: number, margin: number) => M
 function roll(s: WheelState, cfg: WheelCfg, d: number): void {
   const rx = s.x + Math.sin(s.heading) * cfg.rearAxle, rz = s.z + Math.cos(s.heading) * cfg.rearAxle;
   const bx = rx + Math.sin(s.heading) * d, bz = rz + Math.cos(s.heading) * d;
-  s.heading += (d * Math.tan(s.steer)) / cfg.wheelbase;
+  const back = cfg.hitch === undefined ? 0 : cfg.hitch - cfg.rearAxle;
+  s.heading += cfg.hitch === undefined ? (d * Math.tan(s.steer)) / cfg.wheelbase : (d * Math.sin(s.steer)) / (back * Math.cos(s.steer) + cfg.wheelbase - back);
   s.x = bx - Math.sin(s.heading) * cfg.rearAxle;
   s.z = bz - Math.cos(s.heading) * cfg.rearAxle;
 }
@@ -89,7 +91,10 @@ export function driveWheels(
     gas === 0 && !limited && !cmd.brake ? speed.drive / ramp.coast : brake, dt);
   // 越快可轉角度越小
   const maxSteer = cfg.maxSteer / (1 + (s.vel.drive / cfg.steerFade) ** 2);
+  const steer = s.steer, base = cfg.hitch === undefined ? null : contacts();
   s.steer += clamp(clamp(cmd.steer, -1, 1) * maxSteer - s.steer, -cfg.steerRate * dt, cfg.steerRate * dt);
+  // 中折轉向時整個前段會擺動,碰到東西就停住
+  if (base && s.steer !== steer && worse(contacts(), base)) s.steer = steer;
   if (s.vel.drive !== 0) {
     const d = s.vel.drive * dt;
     if (tryAdvance(s, p.world.size, cfg.edgeMargin, contacts, () => roll(s, cfg, d))) s.travel += d;

@@ -17,6 +17,7 @@ const common = () => {
     rubber: finish({ color: 0x17181a, roughness: 0.6, dust: 0.3, wear: 0 }),
     hazard: finish({ color: paint, hazard: true, dust: 0.35 }),
     steel: finish({ color: 0x7d7a73, roughness: 0.6, metalness: 0.3, bare: 0xb9b5ac, wear: 0.8, dust: 0.45, scratched: true }),
+    /** 壓路機的鋼輪:整面磨得均勻,只留淡淡的刮痕與土 */ drum: finish({ color: 0x9a968c, roughness: 0.42, metalness: 0.45, bare: 0xb9b5ac, wear: 0.35, dust: 0.3, even: true }),
     pin: finish({ color: 0x8b8a86, roughness: 0.4, metalness: 0.7, wear: 0.3, dust: 0.3 }),
     shoe: finish({ color: 0x57524b, roughness: 0.6, metalness: 0.5, bare: 0xaaa59b, wear: 0.95, dust: 0.75, mud: [0.02, -0.02], repeated: true }),
     chrome: mat(0xd8dde2, 0.16, 0.95),
@@ -28,7 +29,7 @@ const common = () => {
   };
 };
 let base: ReturnType<typeof common> | null = null;
-/** 四台共用同一組材質;車身與駕駛艙依各自座標決定泥土高度([乾淨, 最髒])。 */
+/** 各台共用同一組材質;車身與駕駛艙依各自座標決定泥土高度([乾淨, 最髒])。 */
 export function surfaces(o: { body: [number, number]; cab: [number, number]; paint?: number }) {
   const color = o.paint ?? PAINT;
   return { ...(base ??= common()), body: finish({ color, mud: o.body, dust: 0.4 }), cab: finish({ color, mud: o.cab, dust: 0.35 }) };

@@ -68,6 +68,7 @@ export class Particles {
     for (const { kind, x, y, z, volume: v, mix } of events) {
       if (kind === 'cut') { this.puff(x, y, z, v * 18 * amount, 1, 0.36, 0.3, mix); this.crumble(x, y, z, v * 70, 0.9, mix, 0.12); }
       else if (kind === 'land') { this.billow(x, y, z, v * 11 * amount, 1.8, 0.72, 2.3, mix); this.puff(x, y, z, v * 5 * amount, 1.3, 0.55, 0.9, mix); this.crumble(x, y, z, v * 110, 1.6, mix, 0.1); }
+      else if (kind === 'press') { this.puff(x, y, z, v * 26 * amount, 1.2, 0.3, 0.35, mix); this.crumble(x, y, z, v * 14, 0.5, mix, 0); }
       else if (kind === 'bed') { this.puff(x, y, z, v * 12 * amount, 1.2, 0.55, 1.1, mix); }
       else { this.puff(x, y, z, v * 3 * amount, 1, 0.14, 0.3, mix); this.crumble(x, y, z, v * 18, 0.6, mix, 0.15); }
     }

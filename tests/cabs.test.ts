@@ -3,15 +3,17 @@ import * as THREE from 'three/webgpu';
 import { setLang } from '../src/i18n';
 import { params } from '../src/config/params';
 import { simpleTruck } from '../src/input/simple';
-import { dozerCommand, loaderCommand, truckCommand } from '../src/input/mapping';
+import { dozerCommand, loaderCommand, rollerCommand, truckCommand } from '../src/input/mapping';
 import { BOX } from '../src/render/cabScreen';
 import { pedals, restingBed } from '../src/render/cabMotion';
 import { DozerModel } from '../src/render/dozerModel';
 import { ExcavatorModel } from '../src/render/excavatorModel';
 import { LoaderModel } from '../src/render/loaderModel';
+import { RollerModel } from '../src/render/rollerModel';
 import { TruckModel } from '../src/render/truckModel';
 import { bladeEdge, bladeHeight, createDozer } from '../src/sim/dozer';
 import { createLoader, loaderLip } from '../src/sim/loader';
+import { createRoller, drumContact } from '../src/sim/roller';
 import { createTruck } from '../src/sim/truck';
 import { holes } from './holes';
 import { loose, meshes } from './loose';
@@ -20,6 +22,7 @@ const quiet = { load: 0, hydraulics: 0, tremor: 0 }, home = { x: 0, z: 0 };
 const truck = () => { const model = new TruckModel(params.truck), s = Object.assign(createTruck(params.truck), home); return open(model, s); };
 const dozer = () => { const model = new DozerModel(params.dozer), s = Object.assign(createDozer(params.dozer), home); return open(model, s); };
 const loader = () => { const model = new LoaderModel(params.loader), s = Object.assign(createLoader(params.loader), home); return open(model, s); };
+const roller = () => { const model = new RollerModel(params.roller), s = Object.assign(createRoller(params.roller), home); return open(model, s); };
 function open<M extends { root: THREE.Group; update(s: S): void; setInterior(v: boolean): void }, S>(model: M, s: S) { model.update(s); model.setInterior(true); model.root.updateMatrixWorld(true); return { model, s }; }
 type Cab<C, S> = { group: THREE.Group; update(c: C, s: S, f: typeof quiet, dt: number): void };
 const settle = <C, S>(cab: Cab<C, S>, cmd: C, s: S, feel = quiet) => { for (let i = 0; i < 120; i++) cab.update(cmd, s, feel, 1 / 60); cab.group.updateMatrixWorld(true); };
@@ -41,10 +44,10 @@ const inPod = (pod: THREE.Object3D, p: THREE.Vector3) => { const q = p.clone().a
 // 螢幕文字以繁體中文檢查
 setLang('zh-Hant');
 
-describe('四台駕駛艙共通', () => {
-  const all = () => ({ 挖土機: new ExcavatorModel(params.excavator, params.dig), 卡車: truck().model, 推土機: dozer().model, 裝載機: loader().model });
+describe('五台駕駛艙共通', () => {
+  const all = () => ({ 挖土機: new ExcavatorModel(params.excavator, params.dig), 卡車: truck().model, 推土機: dozer().model, 裝載機: loader().model, 壓路機: roller().model });
   it('外部艙殼與內裝不同時出現', () => {
-    for (const m of [truck().model, dozer().model, loader().model]) for (const inside of [true, false]) {
+    for (const m of [truck().model, dozer().model, loader().model, roller().model]) for (const inside of [true, false]) {
       m.setInterior(inside);
       const shell = (m as unknown as { cab: THREE.Group }).cab;
       expect(m.interior.group.visible).toBe(inside); expect(shell.visible).toBe(!inside);
@@ -98,9 +101,9 @@ describe('四台駕駛艙共通', () => {
 
 describe('方向盤', () => {
   it('前輪左轉時盤面上緣往左,右轉往右;盤面不碰儀表與操作桿', () => {
-    for (const { model, s } of [truck(), loader()]) for (const way of [1, -1]) {
+    for (const { model, s } of [truck(), loader(), roller()]) for (const way of [1, -1]) {
       const cab = model.interior; s.steer = way * 0.15;
-      settle(cab as unknown as Cab<object, typeof s>, { drive: 0, steer: way, bed: 0, arm: 0, tilt: 0 }, s);
+      settle(cab as unknown as Cab<object, typeof s>, { drive: 0, steer: way, bed: 0, arm: 0, tilt: 0, shake: 0 }, s);
       // 盤面上緣原本朝前(+Z);+X 為左
       const rim = new THREE.Vector3(0, 0, 1).applyQuaternion(cab.steering.wheel.quaternion);
       expect(rim.x * way).toBeGreaterThan(0.5);
@@ -174,13 +177,30 @@ describe('推土機與裝載機駕駛艙', () => {
   });
 });
 
+describe('壓路機駕駛艙', () => {
+  it('右桿往前推為振動、往後拉為停止,推到底不穿進儀表、側窗與方向盤', () => {
+    const { model, s } = roller(), cab = model.interior;
+    for (const [key, way] of [['KeyI', 1], ['KeyK', -1]] as const) {
+      settle(cab, rollerCommand(...keys(key)), s); expect(lean(cab.right.handle).z * way).toBeGreaterThan(0.2);
+      for (const p of points(cab.group, cab.right.handle)) { expect(Math.abs(p.x)).toBeLessThan(0.62); expect(Math.abs(p.x)).toBeGreaterThan(0.215); expect(inPod(cab.panel.pod, p)).toBe(false); }
+    }
+  });
+  it('坐著看得到鋼輪前緣,任何轉角都不被儀表擋住中央', () => {
+    const { model, s } = roller();
+    for (const steer of [-0.6, -0.3, 0, 0.3, 0.6]) {
+      s.steer = steer; model.update(s); model.root.updateMatrixWorld(true);
+      const d = drumContact(s, params.roller); expect(hidden(model.interior, { x: d.x, y: params.roller.drum.radius * 2, z: d.z }), String(steer)).toBe(false);
+    }
+  });
+});
+
 describe('螢幕', () => {
-  it('三台的側面圖任何姿勢都在框內,讀數與燈號正確', () => {
+  it('四台的側面圖任何姿勢都在框內,讀數與燈號正確', () => {
     let path: number[][] = [], all: number[][][] = [], words: string[] = [];
     const ctx = new Proxy({ beginPath: () => { path = []; }, moveTo: (x: number, y: number) => path.push([x, y]), lineTo: (x: number, y: number) => path.push([x, y]), fill: () => all.push(path), stroke: () => all.push(path), fillText: (v: string) => words.push(v) } as Record<string, unknown>, { get: (o, k) => o[k as string] ?? (() => {}), set: () => true });
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) });
     try {
-      const t = truck(), d = dozer(), l = loader(), lit = (o: Record<string, THREE.MeshStandardMaterial>) => Object.values(o).map((m) => m.emissiveIntensity > 0);
+      const t = truck(), d = dozer(), l = loader(), o = roller(), lit = (o: Record<string, THREE.MeshStandardMaterial>) => Object.values(o).map((m) => m.emissiveIntensity > 0);
       const draw = <C, S>(cab: Cab<C, S>, cmd: C, s: S) => {
         all = []; words = []; cab.update(cmd, s, quiet, 0.2);
         expect(all.length).toBeGreaterThan(3);
@@ -199,6 +219,9 @@ describe('螢幕', () => {
       Object.assign(d.s, { heap: 3.5 }); draw(d.model.interior, { ...idle, drive: 1 }, d.s); expect(words).toContain('推土'); expect(words).toContain('3.50 m³'); expect(lit(d.model.interior.lamps)).toEqual([true, false, true]);
       draw(d.model.interior, { ...idle, blade: 1 }, Object.assign(d.s, { heap: 0 })); expect(lit(d.model.interior.lamps)).toEqual([false, true, false]);
       Object.assign(l.s, { load: 1.2 }); l.s.vel.drive = 4; draw(l.model.interior, { ...idle, arm: 1 }, l.s); expect(words).toContain('行駛'); expect(words).toContain('1.20 m³'); expect(words).toContain('14 km/h'); expect(lit(l.model.interior.lamps)).toEqual([false, true, false]);
+      for (let i = 0; i <= 8; i++) { Object.assign(o.s, { travel: i * 0.7, buzz: i / 8, steer: i / 20 }); draw(o.model.interior, { ...idle, shake: 0 }, o.s); }
+      Object.assign(o.s, { shaking: true, firm: 0.42 }); o.s.vel.drive = -1; draw(o.model.interior, { ...idle, shake: 0 }, o.s); expect(words).toContain('振動'); expect(words).toContain('42%'); expect(lit(o.model.interior.lamps)).toEqual([true, true, false]);
+      Object.assign(o.s, { shaking: false, firm: 1 }); o.s.vel.drive = 0; draw(o.model.interior, { ...idle, shake: 0 }, o.s); expect(words).toContain('停車'); expect(lit(o.model.interior.lamps)).toEqual([false, false, true]);
     } finally { vi.unstubAllGlobals(); }
   });
 });

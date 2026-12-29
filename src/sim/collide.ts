@@ -2,12 +2,13 @@ import type { Params } from '../config/params';
 import type { Pose, Vec3 } from './chassis';
 import type { DozerState } from './dozer';
 import { bucketCenter, type ExcavatorState } from './excavator';
+import { rollerFront, type RollerState } from './roller';
 import { loaderSpheres, type LoaderState } from './loader';
 import { footprintPenetration, truckPenetration, type TruckState } from './truck';
 
-export interface Fleet { excavator: ExcavatorState; truck: TruckState; dozer: DozerState; loader: LoaderState }
+export interface Fleet { excavator: ExcavatorState; truck: TruckState; dozer: DozerState; loader: LoaderState; roller: RollerState }
 export type VehicleName = keyof Fleet;
-export const VEHICLES: readonly VehicleName[] = ['excavator', 'truck', 'dozer', 'loader'];
+export const VEHICLES: readonly VehicleName[] = ['excavator', 'truck', 'dozer', 'loader', 'roller'];
 
 interface Disc { x: number; z: number; radius: number; top: number }
 interface Ball { at: Vec3; radius: number }
@@ -19,7 +20,8 @@ const spread = (s: Pose, cfg: { discs: readonly { r: number; w: number; radius: 
 };
 /** 車身以直立圓柱表示;卡車另用方框 */
 const discs = (name: Exclude<VehicleName, 'truck'>, f: Fleet, p: Params): Disc[] =>
-  name === 'excavator' ? [{ x: f.excavator.x, z: f.excavator.z, radius: p.excavator.clearRadius, top: f.excavator.y + p.excavator.bodyHeight }] : spread(f[name], p[name]);
+  name === 'excavator' ? [{ x: f.excavator.x, z: f.excavator.z, radius: p.excavator.clearRadius, top: f.excavator.y + p.excavator.bodyHeight }] 
+    : name === 'roller' ? [...spread(f.roller, p.roller), ...spread(rollerFront(f.roller, p.roller), p.roller.front)] : spread(f[name], p[name]);
 /** 可動的鏟斗以圓球表示 */
 const balls = (name: VehicleName, f: Fleet, p: Params): Ball[] =>
   name === 'excavator' ? [{ at: bucketCenter(f.excavator, p.excavator), radius: p.excavator.bucketRadius }]

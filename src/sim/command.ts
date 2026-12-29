@@ -25,5 +25,11 @@ export interface LoaderCommand {
   brake?: boolean;
 }
 export const idleLoaderCommand = (): LoaderCommand => ({ drive: 0, steer: 0, arm: 0, tilt: 0 });
+export interface RollerCommand {
+  /** + 前進 */ drive: number; /** + 左轉 */ steer: number;
+  /** + 開始振動,- 停止振動;0 維持原狀 */ shake: number;
+  brake?: boolean;
+}
+export const idleRollerCommand = (): RollerCommand => ({ drive: 0, steer: 0, shake: 0 });
 export const idleCommand = (): ExcavatorCommand =>
   ({ stick: 0, swing: 0, boom: 0, bucket: 0, drive: 0, turn: 0 });

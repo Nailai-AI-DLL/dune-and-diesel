@@ -86,6 +86,24 @@ export const params = {
     maxSteer: 38 * deg, steerRate: 80 * deg, steerFade: 5,
     maxSlope: 25 * deg, maxRough: 0.5, settleRate: 8, edgeMargin: 5,
   },
+  roller: {
+    start: { x: 9, z: -13, heading: 0 },
+    /** 中折轉向:前後車架在 hitch 處相接;前段帶著鋼輪左右擺。position 皆沿車身向前 */
+    wheelbase: 2.8, rearAxle: -1.35, hitch: 0.1, halfLength: 1.6, halfTrack: 0.86, wheelRadius: 0.7,
+    drum: { radius: 0.75, width: 2.1 },
+    bodyHeight: 2.9, discs: [{ r: -1.9, w: 0, radius: 1.15 }, { r: -0.7, w: 0, radius: 1.2 }],
+    /** 前段的避讓圓,位置相對 hitch */ front: { bodyHeight: 1.6, discs: [{ r: 1.4, w: 0.5, radius: 0.85 }, { r: 1.4, w: -0.5, radius: 0.85 }] },
+    /** 鋼輪一次壓到的長度;地面與鋼輪差超過 reach 的格子壓不到 */ patch: 0.8, reach: 0.4,
+    /** 薄於此厚度的鬆土不算障礙,直接壓過去 */ crush: 0.45,
+    /** 壓過一次:rate 越大壓得越實,depth 為壓得到的鬆土厚度,level 越大整得越平,shave 為壓碎硬土凸起的速度(公尺/公尺) */
+    still: { rate: 0.35, depth: 0.15, level: 1, shave: 0 },
+    shaking: { rate: 1.1, depth: 0.5, level: 2.5, shave: 0.03 },
+    /** 振動啟動與停止的秒數 */ spin: 0.5,
+    speed: { drive: 10 / 3.6, /** 振動時的速度上限 */ shaking: 6 / 3.6 },
+    ramp: { start: 1.2, brake: 0.6, coast: 0.8 },
+    maxSteer: 35 * deg, steerRate: 45 * deg, steerFade: 8,
+    maxSlope: 24 * deg, maxRough: 0.5, settleRate: 8, edgeMargin: 5,
+  },
   /** 場外卸土區:倒在此處的土會慢慢消失。inset 為離地圖邊緣的距離 */
   zone: { size: 20, inset: 10, /** 每秒沉降公尺 */ sinkRate: 0.08 },
   recover: {

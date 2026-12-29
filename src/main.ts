@@ -11,8 +11,8 @@ import { TrackLayer } from './feel/tracks';
 import { Wind } from './feel/wind';
 import { isLang, lang, onLang, setLang, t as say, TITLE, type Key } from './i18n';
 import { Devices } from './input/devices';
-import { DumpLatch, findAim, MouseArm, simpleDozer, simpleLoader, simpleTruck } from './input/simple';
-import { dozerCommand, excavatorCommand, HoldTimer, loaderCommand, PAD, truckCommand } from './input/mapping';
+import { DumpLatch, findAim, MouseArm, simpleDozer, simpleLoader, simpleRoller, simpleTruck } from './input/simple';
+import { dozerCommand, excavatorCommand, HoldTimer, loaderCommand, PAD, rollerCommand, truckCommand } from './input/mapping';
 import { restingBed } from './render/cabMotion';
 import { grime } from './render/cabGlass';
 import { CameraRig, type CameraTarget } from './render/cameraRig';
@@ -23,6 +23,7 @@ import { blowing, groundMaterial } from './render/groundMaterial';
 import { LoaderModel } from './render/loaderModel';
 import { MarkMap } from './render/markMap';
 import { ParticleMesh } from './render/particleMesh';
+import { RollerModel } from './render/rollerModel';
 import { createScene } from './render/scene';
 import { TerrainMesh } from './render/terrainMesh';
 import { TruckModel } from './render/truckModel';
@@ -30,7 +31,7 @@ import { zoneMarkers } from './render/zoneMarkers';
 import { AutoSave, openSave } from './save/autosave';
 import { browserStore, claimSaving, within, type SiteStore } from './save/siteStore';
 import { VEHICLES, type Fleet, type VehicleName } from './sim/collide';
-import { idleCommand, idleDozerCommand, idleLoaderCommand, idleTruckCommand } from './sim/command';
+import { idleCommand, idleDozerCommand, idleLoaderCommand, idleRollerCommand, idleTruckCommand } from './sim/command';
 import { desertLand } from './sim/land';
 import { Site } from './sim/site';
 import { MenuCamera } from './render/menuCamera';
@@ -98,9 +99,9 @@ async function start() {
   const marks = new MarkMap(renderer, params.world.size), tracks = new TrackLayer(params);
   const models = {
     excavator: new ExcavatorModel(params.excavator, params.dig), truck: new TruckModel(params.truck),
-    dozer: new DozerModel(params.dozer), loader: new LoaderModel(params.loader),
+    dozer: new DozerModel(params.dozer), loader: new LoaderModel(params.loader), roller: new RollerModel(params.roller),
   };
-  const pose = (f: Fleet) => { models.excavator.update(f.excavator); models.truck.update(f.truck); models.dozer.update(f.dozer); models.loader.update(f.loader); };
+  const pose = (f: Fleet) => { models.excavator.update(f.excavator); models.truck.update(f.truck); models.dozer.update(f.dozer); models.loader.update(f.loader); models.roller.update(f.roller); };
   const ground = new TerrainMesh(site.terrain, groundMaterial({ texture: marks.target.texture, world: params.world.size, texels: marks.target.width }), site.zone), clods = new ClodMesh((x, z) => site.terrain.heightAt(x, z));
   const particles = new Particles((x, z) => site.terrain.heightAt(x, z)), effects = new ParticleMesh(particles);
   const wind = new Wind();
@@ -114,7 +115,7 @@ async function start() {
   addEventListener('resize', resize);
   resize();
 
-  const snapshot = (): Fleet => ({ excavator: { ...site.excavator }, truck: { ...site.truck }, dozer: { ...site.dozer }, loader: { ...site.loader } });
+  const snapshot = (): Fleet => ({ excavator: { ...site.excavator }, truck: { ...site.truck }, dozer: { ...site.dozer }, loader: { ...site.loader }, roller: { ...site.roller } });
   let prev = snapshot();
   const setInterior = () => { for (const v of VEHICLES) models[v].setInterior(rig.mode === 'cab' && active === v && !cinematic()); };
   const drive = (name: VehicleName) => {
@@ -188,6 +189,7 @@ async function start() {
     if (Math.abs(l.vel.drive) > 1) particles.puff(...behind(l, params.loader.rearAxle), Math.abs(l.vel.drive) * 2.2 * amount, 1.4, 0.33);
     if (feel.now.dozerSpeed > 0.3) particles.puff(...behind(d, -1.2), feel.now.dozerSpeed * 3 * amount, 1.5, 0.22, 0.3);
     if (feel.now.tracks > 0.2) particles.puff(...behind(e, 0), feel.now.tracks * 5 * amount, 1.5, 0.22, 0.3);
+    if (feel.now.rollerSpeed > 0.5) particles.puff(...behind(site.roller, params.roller.rearAxle), feel.now.rollerSpeed * 1.6 * amount, 1.3, 0.22, 0.3);
     particles.veil(site.clods, params.feel.dust, dt);
   };
   const ear = new THREE.Vector3();
@@ -325,25 +327,28 @@ async function start() {
     const truckCmd = active === 'truck' ? (simple ? simpleTruck(devices.keys, buttons) : truckCommand(...input)) : { ...idleTruckCommand(), brake: true };
     const dozerCmd = active === 'dozer' ? (simple ? simpleDozer(site, devices.keys, buttons) : dozerCommand(...input)) : idleDozerCommand();
     const loaderCmd = active === 'loader' ? (simple ? simpleLoader(site, devices.keys, buttons) : loaderCommand(...input)) : { ...idleLoaderCommand(), brake: true };
+    // 沒人開或回到首頁時,壓路機停下振動
+    const rollerCmd = active === 'roller' && !atHome ? (simple ? simpleRoller(devices.keys, buttons) : rollerCommand(...input)) : { ...idleRollerCommand(), brake: true, shake: -1 };
     let stepped = 0;
     for (acc += dt; acc >= step; acc -= step) {
       stepped += step;
       prev = snapshot();
       if (mouse) Object.assign(cmd, arm.command(site, aim, devices.keys, step));
-      site.step(bench ? bench.pilot.command(site, step) : cmd, step, truckCmd, bench ? bench.dozer(step) : dozerCmd, loaderCmd);
+      site.step(bench ? bench.pilot.command(site, step) : cmd, step, truckCmd, bench ? bench.dozer(step) : dozerCmd, loaderCmd, rollerCmd);
     }
     if (touched) autosave?.update(dt);
     // 太陡而停下時說明原因,不然像故障
     if (active !== 'excavator') {
-      const m = site[active], gas = { truck: truckCmd, dozer: dozerCmd, loader: loaderCmd }[active].drive;
+      const m = site[active], gas = { truck: truckCmd, dozer: dozerCmd, loader: loaderCmd, roller: rollerCmd }[active].drive;
       stuck = m.steep && Math.abs(gas) > 0.5 && Math.abs(m.vel.drive) < 0.15 && (!('ease' in m) || m.ease > 0.5) ? stuck + dt : 0;
       if (stuck > 0.7) { hints.say(say('say.steep')); stuck = -4; }
     }
     const simulated = performance.now();
     const t = acc / step, view: Fleet = {
       excavator: interpolate(prev.excavator, site.excavator, t), truck: interpolate(prev.truck, site.truck, t),
-      dozer: interpolate(prev.dozer, site.dozer, t), loader: interpolate(prev.loader, site.loader, t),
+      dozer: interpolate(prev.dozer, site.dozer, t), loader: interpolate(prev.loader, site.loader, t), roller: interpolate(prev.roller, site.roller, t),
     };
+    models.roller.clock += stepped;
     pose(view);
     ground.update();
     marks.update(ground.moved, tracks.update(site), cell * 2.4);
@@ -357,6 +362,7 @@ async function start() {
       if (active === 'excavator') models.excavator.interior.update(cmd, view.excavator, { load: n.load, hydraulics: n.hydraulics, tremor }, dt);
       else if (active === 'truck') models.truck.interior.update({ ...truckCmd, bed: restingBed(truckCmd.bed, view.truck.bed, simple) }, view.truck, { load: n.throttle, hydraulics: n.ram, tremor }, dt);
       else if (active === 'dozer') models.dozer.interior.update(dozerCmd, view.dozer, { load: n.dozerLoad, hydraulics: n.tool, tremor }, dt);
+      else if (active === 'roller') models.roller.interior.update(rollerCmd, view.roller, { load: n.rollerThrottle, hydraulics: 0, tremor }, dt);
       else models.loader.interior.update(loaderCmd, view.loader, { load: n.loaderThrottle, hydraulics: n.tool, tremor }, dt);
     }
     grime.value = params.feel.glass;
@@ -370,7 +376,7 @@ async function start() {
     const me = view[active];
     // 展示鏡頭拍的可能是還沒換過去的那一台
     const target: CameraTarget = {
-      x: me.x, y: me.y, z: me.z, up: 1.8, ahead: { excavator: 2.5, truck: 0, dozer: 1.5, loader: 1.5 }[active],
+      x: me.x, y: me.y, z: me.z, up: 1.8, ahead: { excavator: 2.5, truck: 0, dozer: 1.5, loader: 1.5, roller: 0.6 }[active],
       facing: me.heading + (active === 'excavator' && !simple ? view.excavator.swing : 0),
     };
     const shown = menu?.screen === 'select' ? menu.looking : active, star = view[shown], show = cinematic();
@@ -384,13 +390,14 @@ async function start() {
     sound.duck = playing ? 1 : atHome ? 0.35 : 0;
     effects.update(rig.camera);
     sound.update(feel.now, params.audio, {
-      digger: place(view.excavator), truck: place(view.truck), dozer: place(view.dozer), loader: place(view.loader), active: place(me), cut: place(feel.spots.cut),
+      digger: place(view.excavator), truck: place(view.truck), dozer: place(view.dozer), loader: place(view.loader), roller: place(view.roller), active: place(me), cut: place(feel.spots.cut),
       land: place(feel.spots.land), slide: place(feel.spots.slide),
     }, rig.mode === 'cab', dt);
     const driving = active === 'excavator' && !simple && (devices.keys.has('ShiftLeft') || devices.keys.has('ShiftRight') || !!devices.pad?.buttons[PAD.LB]);
     const [f, l, lift, curl] = active === 'truck' ? [truckCmd.drive, truckCmd.steer, truckCmd.bed, 0]
       : active === 'dozer' ? [dozerCmd.drive, dozerCmd.turn, dozerCmd.blade, 0]
       : active === 'loader' ? [loaderCmd.drive, loaderCmd.steer, loaderCmd.arm, loaderCmd.tilt]
+      : active === 'roller' ? [rollerCmd.drive, rollerCmd.steer, -rollerCmd.shake, 0]
       : [driving ? cmd.drive : cmd.stick, driving ? cmd.turn : cmd.swing, cmd.boom, cmd.bucket];
     if (playing) hints.update(devices.keys, {
       vehicle: active, driving, simple, work: mouse ? arm.digging : buttons.work, dump: mouse ? arm.phase === 'dump' : buttons.dump, hold: hold.progress,

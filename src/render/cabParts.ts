@@ -5,7 +5,7 @@ import { finish } from './machinePaint';
 import { block, Kit, pipe, rod, slab, soften, tidy } from './machineParts';
 import type { P2 } from './parts';
 
-/** 四台駕駛艙共用的零件:表面、操作桿、方向盤、踏板、座椅、儀表。 */
+/** 各台駕駛艙共用的零件:表面、操作桿、方向盤、踏板、座椅、儀表。 */
 /** 繞 Y 軸旋轉成形:[半徑, 高度] */
 export const lathe = (profile: readonly P2[], sides = 28) => tidy(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), sides), () => 0);
 export const DEG = Math.PI / 180;
@@ -23,7 +23,7 @@ export const lampSkin = (color: number) => new THREE.MeshStandardMaterial({ colo
 export interface CabFeel { /** 引擎負載、液壓動作,0–1 */ load: number; hydraulics: number; /** 震動強度設定,0 為不震 */ tremor: number }
 export type CabSkin = ReturnType<typeof makeSkins>;
 let made: CabSkin | null = null;
-/** 四台共用同一組材質 */
+/** 各台共用同一組材質 */
 export const skins = () => (made ??= makeSkins());
 /** 引擎運轉時的細微抖動 */
 export const tremble = (time: number, k: number, feel: CabFeel) => Math.sin(time * (83 + k * 9)) * (0.0014 + 0.0035 * feel.load) * feel.tremor;

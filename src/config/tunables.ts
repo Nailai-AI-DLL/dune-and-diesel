@@ -39,6 +39,11 @@ export const TUNABLES: TunableGroup[] = [
     t('loader.speed.tilt', '鏟斗', 15, 120, 1, '°/秒', rad), t('loader.maxSteer', '方向盤轉角', 15, 45, 1, '°', rad),
     t('loader.bucket.capacity', '鏟斗容量', 1, 4, 0.1, 'm³'), t('loader.resistance', '鏟土阻力', 0, 3, 0.1),
   ] },
+  { name: '壓路機', items: [
+    t('roller.speed.drive', '最高速度', 4, 20, 0.5, 'km/h', 3.6), t('roller.speed.shaking', '振動時的速度', 2, 15, 0.5, 'km/h', 3.6),
+    t('roller.maxSteer', '方向盤轉角', 15, 45, 1, '°', rad), t('roller.still.rate', '一般壓實力', 0, 2, 0.05), t('roller.shaking.rate', '振動壓實力', 0, 3, 0.05),
+    t('roller.shaking.level', '振動整平力', 0, 6, 0.1),
+  ] },
   { name: '鏡頭與畫面', items: [
     t('camera.follow', '鏡頭跟隨', 0.5, 8, 0.1), t('feel.shake', '鏡頭微震', 0, 200, 5, '%', 100), t('feel.dust', '塵土量', 0, 200, 5, '%', 100), t('feel.glass', '玻璃髒污', 0, 200, 5, '%', 100),
   ] },

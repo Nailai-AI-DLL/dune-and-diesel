@@ -8,7 +8,7 @@ export interface Readout {
   /** 左上角的狀態;moving 時換色 */ mode: string; moving: boolean;
   /** 前方、左側比另一邊抬高的角度(度) */ front: number; left: number;
   /** 左側的側面圖 */ picture: (c: Ctx) => void;
-  amount: { label: string; value: number; full: number }; /** 引擎負載 0–1 */ effort: number;
+  amount: { label: string; value: number; full: number; /** 不是土量時顯示的文字 */ text?: string }; /** 引擎負載 0–1 */ effort: number;
   /** 右下角:上車身相對履帶的方向(弧度),或一項讀數 */ swing?: number; reading?: { label: string; text: string };
 }
 /** 手臂圖的繪圖範圍與位置;前後與高低同比例,手臂任何姿勢都在框內 */
@@ -61,6 +61,17 @@ export const loaderPicture = (pivot: Joint, pin: Joint, tilt: number, lip: { u: 
   line(c, X, Y, [pivot, pin]);
   poly(turn(pin, tilt, [[lip.u, lip.v], [0.1, lip.v], [-0.12, 0], [-0.1, 0.45], [0.18, 0.86], [0.27, 0.8], [0.02, 0.4], [0.02, 0.02], [0.16, lip.v + 0.12], [lip.u, lip.v + 0.05]]), LINE);
 });
+/** 壓路機:鋼輪上的刻線隨行進轉動,振動時兩側出現波紋 */
+export const rollerPicture = (rear: number, wheelRadius: number, hitch: number, drum: number, radius: number, turned: number, buzz: number) => (c: Ctx) => sketch(c, 36, 118, 200, (X, Y, poly, wheel) => {
+  poly([{ r: -3, y: 0.7 }, { r: -3, y: 1.65 }, { r: -1.35, y: 2 }, { r: -1.35, y: 2.9 }, { r: 0, y: 2.9 }, { r: 0.1, y: 1.7 }, { r: hitch, y: 0.7 }], BODY);
+  poly([{ r: hitch, y: 0.68 }, { r: hitch, y: 0.95 }, { r: drum + radius + 0.15, y: 0.95 }, { r: drum + radius + 0.15, y: 0.68 }], DARK);
+  wheel(rear, wheelRadius, wheelRadius);
+  const x = X(drum), y = Y(radius), R = radius * 36;
+  c.fillStyle = LINE; c.beginPath(); c.arc(x, y, R, 0, 7); c.fill();
+  c.strokeStyle = '#1b2822'; c.lineWidth = 3;
+  for (let i = 0; i < 3; i++) { const a = turned + (i * Math.PI) / 3; c.beginPath(); c.moveTo(x - Math.cos(a) * R * 0.75, y - Math.sin(a) * R * 0.75); c.lineTo(x + Math.cos(a) * R * 0.75, y + Math.sin(a) * R * 0.75); c.stroke(); }
+  if (buzz > 0.1) { c.strokeStyle = '#ff8a4d'; for (const k of [1.25, 1.5]) for (const at of [0.25, 0.75]) { c.beginPath(); c.arc(x, y, R * k, Math.PI * at - 0.3, Math.PI * at + 0.3); c.stroke(); } }
+});
 const tilt = (v: number, up: string, down: string, flat: string) => { const a = Math.round(Math.abs(v)); return a ? `${v > 0 ? up : down} ${a}°` : `${flat} 0°`; };
 /** 駕駛艙螢幕:每秒重畫約 10 次,內容都是真實狀態。 */
 export class CabScreen {
@@ -85,7 +96,7 @@ export class CabScreen {
     text(`${tilt(i.front, t('cab.frontUp'), t('cab.rearUp'), t('cab.pitch'))}  ${tilt(i.left, t('cab.leftUp'), t('cab.rightUp'), t('cab.roll'))}`, W - 14, 27, 18, '#b9c9bd', 'right', 226);
     i.picture(c);
     const { label, value, full } = i.amount, fill = value / full;
-    text(label, 248, 70, 17, '#9fb2a5'); text(`${value.toFixed(value < 10 ? 2 : 1)} m³`, 248, 98, 24); bar(248, 108, 122, fill, fill > 0.95 ? '#ff8a4d' : '#7ed491');
+    text(label, 248, 70, 17, '#9fb2a5'); text(i.amount.text ?? `${value.toFixed(value < 10 ? 2 : 1)} m³`, 248, 98, 24); bar(248, 108, 122, fill, fill > 0.95 && !i.amount.text ? '#ff8a4d' : '#7ed491');
     text(t('cab.engine'), 248, 150, 17, '#9fb2a5'); bar(248, 160, 122, i.effort, i.effort > 0.85 ? '#ff8a4d' : '#ffc14d');
     if (i.reading) { text(i.reading.label, 248, 208, 17, '#9fb2a5'); text(i.reading.text, 248, 236, 24); }
     if (i.swing === undefined) { this.map.needsUpdate = true; return; }

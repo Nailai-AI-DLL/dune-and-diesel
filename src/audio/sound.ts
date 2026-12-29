@@ -4,8 +4,8 @@ import { mix } from './mix';
 
 /** 聲源相對鏡頭:左右 -1 到 1,音量隨距離遞減 */
 export interface Place { pan: number; near: number }
-const ENGINES = ['digger', 'truck', 'dozer', 'loader'] as const;
-/** 四台機具的引擎、目前駕駛的機具(液壓、履帶、輪胎),以及切土、落地、滑落的地點 */
+const ENGINES = ['digger', 'truck', 'dozer', 'loader', 'roller'] as const;
+/** 五台機具的引擎、目前駕駛的機具(液壓、履帶、輪胎),以及切土、落地、滑落的地點 */
 export type Places = Record<(typeof ENGINES)[number] | 'active' | 'cut' | 'land' | 'slide', Place>;
 
 function noise(ctx: BaseAudioContext, brown: boolean) {
@@ -29,8 +29,8 @@ export class SoundGraph {
   private muffle: BiquadFilterNode;
   private sides: Record<keyof Places, { gain: GainNode; pan: StereoPannerNode }>;
   private engines: Record<(typeof ENGINES)[number], { set(pitch: number, level: number, bright: number): void }>;
-  private whine: OscillatorNode; private oil: BiquadFilterNode;
-  private gains: Record<'hydraulics' | 'dig' | 'grit' | 'land' | 'bed' | 'slide' | 'tracks' | 'wheels', GainNode>;
+  private drum: { tone: OscillatorNode; level: GainNode }; private whine: OscillatorNode; private oil: BiquadFilterNode;
+  private gains: Record<'hydraulics' | 'dig' | 'grit' | 'land' | 'bed' | 'slide' | 'press' | 'tracks' | 'wheels', GainNode>;
   private phase = 0;
 
   constructor(private ctx: BaseAudioContext) {
@@ -55,7 +55,7 @@ export class SoundGraph {
       gain.connect(pan).connect(this.muffle);
       return { gain, pan };
     };
-    this.sides = { digger: side(), truck: side(), dozer: side(), loader: side(), active: side(), cut: side(), land: side(), slide: side() };
+    this.sides = { digger: side(), truck: side(), dozer: side(), loader: side(), roller: side(), active: side(), cut: side(), land: side(), slide: side() };
     this.engines = Object.fromEntries(ENGINES.map((k) => [k, this.engine(brown, this.sides[k].gain)])) as typeof this.engines;
 
     const voice = (buffer: AudioBuffer, out: AudioNode, ...filters: BiquadFilterNode[]) => {
@@ -75,9 +75,17 @@ export class SoundGraph {
       land: voice(white, this.sides.land.gain, this.filter('highpass', 140), this.filter('lowpass', 1100)),
       bed: voice(white, t, this.filter('bandpass', 210, 2.5)),
       slide: voice(white, this.sides.slide.gain, this.filter('bandpass', 620, 0.5), this.filter('lowpass', 1500)),
+      press: voice(white, this.sides.roller.gain, this.filter('bandpass', 620, 0.5), this.filter('lowpass', 1500)),
       tracks: voice(white, own, this.filter('bandpass', 850, 3)),
       wheels: voice(brown, own, this.filter('lowpass', 420)),
     };
+    // 壓路機:偏心塊每轉一圈敲一下地面,低頻音隨之起伏,並帶一點金屬框架的嗡聲
+    const tone = ctx.createOscillator(), level = ctx.createGain(), pulse = ctx.createGain(), depth = ctx.createGain(), thud = this.filter('lowpass', 190, 0.8), rattle = this.filter('bandpass', 330, 1.4), clank = ctx.createGain();
+    tone.type = 'sawtooth'; level.gain.value = 0; pulse.gain.value = 0.5; depth.gain.value = 0.5; clank.gain.value = 0.5;
+    tone.connect(thud).connect(level); tone.connect(depth).connect(pulse.gain);
+    this.loop(white).connect(rattle).connect(pulse).connect(clank).connect(level);
+    level.connect(this.sides.roller.gain); tone.start();
+    this.drum = { tone, level };
     this.whine = ctx.createOscillator();
     this.whine.type = 'triangle';
     const quiet = ctx.createGain();
@@ -128,6 +136,8 @@ export class SoundGraph {
       this.to(this.sides[k].gain.gain, where[k].near, 0.1);
       this.to(this.sides[k].pan.pan, where[k].pan, 0.1);
     }
+    this.to(this.drum.tone.frequency, m.buzz.pitch, 0.1);
+    this.to(this.drum.level.gain, m.buzz.level, 0.08);
     this.to(this.whine.frequency, m.hydraulics.pitch, 0.06);
     this.to(this.oil.frequency, m.hydraulics.pitch * 2.4, 0.06);
     this.to(g.hydraulics.gain, m.hydraulics.level, 0.04);
@@ -136,6 +146,7 @@ export class SoundGraph {
     this.to(g.land.gain, m.land * grain(), 0.02);
     this.to(g.bed.gain, m.bed * grain() * 1.4, 0.02);
     this.to(g.slide.gain, m.slide * grain(), 0.05);
+    this.to(g.press.gain, m.press * grain(), 0.05);
     // 履帶板逐片著地的節奏
     this.phase += (Math.max(f.tracks, f.dozerSpeed) / 0.2) * dt * Math.PI * 2;
     this.to(g.tracks.gain, m.tracks * (0.25 + 0.75 * Math.max(0, Math.sin(this.phase)) ** 3), 0.012);
