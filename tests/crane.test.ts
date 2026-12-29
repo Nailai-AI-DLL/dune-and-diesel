@@ -144,10 +144,25 @@ describe('吊掛', () => {
   it('斜放、互相交叉的兩支不會互相墊著一直往上升,最後都停住', () => {
     let r = 3 * 7919 + 13; const R = () => (r = (r * 16807) % 2147483647) / 2147483647;
     for (let q = 0; q < 60; q++) {
-      const s = empty(), a = put(s, 0, 12, 12, R() * 3.1, 0.1 + R()), b = put(s, 1, 11 + R() * 2, 11 + R() * 2, R() * 3.1, 0.1 + R()); a.slope = R() * 1.2 - 0.6; b.slope = R() * 1.2 - 0.6;
+      const s = empty(); put(s, 0, 12, 12, R() * 3.1, 0.1 + R()); put(s, 1, 11 + R() * 2, 11 + R() * 2, R() * 3.1, 0.1 + R()); const [a, b] = s.yard.items; a.slope = R() * 1.2 - 0.6; b.slope = R() * 1.2 - 0.6;
       let top = 0; for (let i = 0; i < 600; i++) { s.yard.step(dt, [], -1); top = Math.max(top, a.y, b.y); } expect(top, String(q)).toBeLessThan(3.4);
       const was = JSON.stringify([a, b]); for (let i = 0; i < 60; i++) s.yard.step(dt, [], -1); expect(JSON.stringify([a, b]), String(q)).toBe(was);
     }
+  });
+  it('疊著又靠在停好的機具旁也會停住,機具再開動時仍推得動', () => {
+    let r = 5 * 7919 + 13; const R = () => (r = (r * 16807) % 2147483647) / 2147483647, stuck: number[] = [];
+    for (let q = 0; q < 60; q++) {
+      const s = empty(); put(s, 0, 12, 12, R() * 3.1, 0.1 + R()); put(s, 1, 11 + R() * 2, 11 + R() * 2, R() * 3.1, 0.1 + R()); const [a, b] = s.yard.items; const body = (x: number, z: number) => ({ x, z, radius: 1.4, base: 0, top: 2.5, ball: false });
+      const parked = [body(12 + R() * 3, 10 + R() * 2), body(9 + R() * 2, 12 + R() * 3)], now = () => JSON.stringify([a, b], (_, v) => (typeof v === 'number' ? Math.round(v * 1e6) / 1e6 || 0 : v));
+      for (let i = 0; i < 1800; i++) s.yard.step(dt, parked, -1); const was = now(); for (let i = 0; i < 120; i++) s.yard.step(dt, parked, -1); if (now() !== was) stuck.push(q);
+      const { x, z } = a; for (let i = 0; i < 300; i++) s.yard.step(dt, [body(x - 4 + i / 60, z), parked[1]], -1); expect(Math.hypot(a.x - x, a.z - z), String(q)).toBeGreaterThan(0.3);
+    }
+    expect(stuck).toEqual([]);
+  }, 30000);
+  it.each(['roller', 'truck', 'loader'] as const)('夾在推土機與 %s 之間停住後,拉走推土機,吊物會從另一台裡鬆開', (other) => {
+    const s = empty(); s.crane.x = 30; Object.assign(s.dozer, { x: 0, z: 0, heading: 0 }); Object.assign(s[other], { x: 2.9, z: 0, heading: 0 }); put(s, 0, 1.45, 0, 0.05); put(s, 1, 1.45, 1, 0.6, 0.9);
+    const deep = () => Math.max(...s.yard.items.flatMap((c) => { const a = shapeOf(c, params); return bodies(s, params).map((b) => { const fx = Math.sin(c.heading), fz = Math.cos(c.heading), at = Math.max(-a.half, Math.min(a.half, (b.x - c.x) * fx + (b.z - c.z) * fz)); return c.y + at * c.slope - rise(a) > b.top - 0.1 ? 0 : b.radius + a.radius + a.flat - Math.hypot(b.x - c.x - fx * at, b.z - c.z - fz * at); }); }));
+    run(s, 30); expect(deep()).toBeGreaterThan(0.2); expect(s.recover('dozer')).toBe(true); run(s, 10); expect(deep()).toBeLessThan(0.05);
   });
   it('長按 R 不會把機具放進水管堆', () => {
     const s = new Site(params, 0.25, desertLand), was = JSON.stringify(s.yard.items); expect(s.recover('crane')).toBe(true); run(s, 3); const moved = JSON.parse(was) as typeof s.yard.items;

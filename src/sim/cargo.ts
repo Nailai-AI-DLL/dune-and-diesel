@@ -36,6 +36,7 @@ export class Yard {
   private busy = true;
   /** 上一步吊著的編號 */ private lifted = -1;
   /** 沒有外力之後過了幾秒,與吊著的那件上一步的位置 */ private quiet = 0; private spot = { x: 0, y: 0, z: 0 };
+  /** 各機具部位上次算作移動時的位置 */ private parked: { x: number; z: number; base: number; top: number }[] = [];
   constructor(readonly params: Params, private terrain: Terrain & { changes: number }, private clank: (at: Cargo, power: number) => void) { this.reset(); }
 
   private get p() { return this.params; }
@@ -119,12 +120,12 @@ export class Yard {
 
   /** 沒被吊著的物件各走一步。held 為吊著的編號 */
   step(dt: number, bodies: readonly Body[], held: number): void {
-    const before = this.items.map(({ x, z, heading }) => ({ x, z, heading })), pushed = this.push(bodies, dt), { changes } = this.terrain;
-    if (!pushed && !this.busy && changes === this.seen && held < 0 && this.lifted < 0) return;
-    // 好幾件卡在窄坑裡時會一直微微互推;沒有外力 20 秒後就讓它們停住
+    const before = this.items.map(({ x, z, heading }) => ({ x, z, heading })), { pushed, stirred } = this.push(bodies, dt), { changes } = this.terrain;
+    if (!pushed && !stirred && !this.busy && changes === this.seen && held < 0 && this.lifted < 0) return;
+    // 好幾件卡在窄坑裡時會一直微微互推;沒有外力 20 秒後就讓它們停住，靠著停好的機具不算外力
     const h = this.items[held], far = !!h && Math.hypot(h.x - this.spot.x, h.y - this.spot.y, h.z - this.spot.z) > 0.2;
     if (far) this.spot = { x: h.x, y: h.y, z: h.z };
-    if (pushed || changes !== this.seen || held !== this.lifted || far) this.quiet = 0; else this.quiet += dt;
+    if (stirred || changes !== this.seen || held !== this.lifted || far) this.quiet = 0; else this.quiet += dt;
     if (this.quiet > 20) { this.busy = false; return; }
     this.lifted = held;
     this.seen = changes; this.busy = this.separate(held) || pushed;
@@ -170,13 +171,20 @@ export class Yard {
     if (over > STEP) Object.assign(c, was); else if (over > 0) c.y += over;
   }
 
-  /** 機具碰到吊物就把它推開,機具本身不受阻。回傳有沒有推到 */
-  private push(bodies: readonly Body[], dt: number): boolean {
-    let any = false;
+  /** 機具碰到吊物就把它推開,機具本身不受阻。pushed 為有沒有推到，stirred 為附近有沒有機具在移動 */
+  private push(bodies: readonly Body[], dt: number): { pushed: boolean; stirred: boolean } {
+    let pushed = false, stirred = false;
+    const moving = bodies.map((b, i) => {
+      const w = this.parked[i]; if (w && Math.abs(b.x - w.x) + Math.abs(b.z - w.z) + Math.abs(b.base - w.base) + Math.abs(b.top - w.top) < 1e-3) return false;
+      // 開走或被拉走也算，夾住的吊物要重新鬆開
+      stirred ||= this.items.some((c) => [b, w ?? b].some((at) => Math.hypot(at.x - c.x, at.z - c.z) < shapeOf(c, this.p).half + b.radius + 1));
+      this.parked[i] = { x: b.x, z: b.z, base: b.base, top: b.top }; return true;
+    }), asleep = this.quiet > 20;
     const limit = this.p.world.size / 2 - 4;
     for (const c of this.items) {
       const a = shapeOf(c, this.p);
-      for (const b of bodies) {
+      for (const [i, b] of bodies.entries()) {
+        if (asleep && !moving[i]) continue;
         if (Math.hypot(b.x - c.x, b.z - c.z) > a.half + b.radius + 1) continue;
         const fx = Math.sin(c.heading), fz = Math.cos(c.heading), s = clamp((b.x - c.x) * fx + (b.z - c.z) * fz, -a.half, a.half), y = c.y + s * c.slope;
         // 埋到與地面齊平的可以開過去;高過機具的碰不到
@@ -187,10 +195,10 @@ export class Yard {
         if (d < 1e-3) { nx = fz; nz = -fx; d = 1; }
         nx /= d; nz /= d;
         const arm = s * (nx * fz - nz * fx), inertia = (a.half * a.half) / 3, k = Math.min(over, (b.ball ? 3 : 10) * dt) / (1 + (arm * arm) / inertia);
-        c.x = clamp(c.x + nx * k, -limit, limit); c.z = clamp(c.z + nz * k, -limit, limit); c.heading += (k * arm) / inertia; any = true;
+        c.x = clamp(c.x + nx * k, -limit, limit); c.z = clamp(c.z + nz * k, -limit, limit); c.heading += (k * arm) / inertia; pushed = true;
       }
     }
-    return any;
+    return { pushed, stirred };
   }
 
   /** 被推到互相重疊的物件往兩旁分開 */
