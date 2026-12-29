@@ -37,5 +37,11 @@ export interface GraderCommand {
   brake?: boolean;
 }
 export const idleGraderCommand = (): GraderCommand => ({ drive: 0, steer: 0, blade: 0, angle: 0 });
+export interface TankerCommand {
+  /** + 前進 */ drive: number; /** + 左轉 */ steer: number;
+  /** + 開始灑水,- 停止灑水;0 維持原狀 */ spray: number;
+  brake?: boolean;
+}
+export const idleTankerCommand = (): TankerCommand => ({ drive: 0, steer: 0, spray: 0 });
 export const idleCommand = (): ExcavatorCommand =>
   ({ stick: 0, swing: 0, boom: 0, bucket: 0, drive: 0, turn: 0 });

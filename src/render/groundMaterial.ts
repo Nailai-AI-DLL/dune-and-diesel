@@ -5,17 +5,19 @@ import { detailTextures, streakTexture } from './textures';
 /** 未動過的乾沙土底色;頂點顏色為其倍率 */
 const dry = new THREE.Color(0xccb594);
 
+/** 地面乾燥的刻度,見 DeformableTerrain.dried */
+export const drying = uniform(0);
 /** 貼地流動的沙:travel 為風吹過的距離,strength 為 0–1 */
 export const blowing = { travel: uniform(0), strength: uniform(0) };
 
 /**
- * 地面材質。頂點需有 color(顏色倍率)與 ground(x:翻動程度 0–1、y:濕潤程度 0–1)。
+ * 地面材質。頂點需有 color(顏色倍率)與 ground(x:翻動程度 0–1、y:濕潤程度 0–1、z:灑水的濕度刻度)。
  * 細節依世界座標從三個方向鋪上,挖出的直壁才不會拉長變形。marks 為壓痕圖。
  */
 export function groundMaterial(marks?: { texture: THREE.Texture; world: number; texels: number }) {
   const { sand, clods } = detailTextures(), p = positionWorld, n = normalLocal.toVarying();
   const w = n.abs().pow(vec3(4)), sides = w.div(w.x.add(w.y).add(w.z));
-  const state = attribute<'vec2'>('ground', 'vec2'), loose = state.x, wet = state.y;
+  const state = attribute<'vec3'>('ground', 'vec3'), loose = state.x, wet = state.y;
   const near = smoothstep(110, 25, p.sub(cameraPosition).length());
 
   const wide = texture(sand, vec2(p.z, p.x.negate()).div(11.3));
@@ -53,16 +55,21 @@ export function groundMaterial(marks?: { texture: THREE.Texture; world: number; 
   const stone = mix(fine.a, lump.a.mul(0.6), loose), tint = mix(vec3(1), mix(vec3(0.7, 0.72, 0.76), vec3(1.25, 1.22, 1.18), stone), smoothstep(0.05, 0.3, stone).mul(0.9).mul(sides.y));
   const patch = mix(vec3(0.84, 0.84, 0.85), vec3(1.2, 1.17, 1.12), macro);
   const albedo = vec3(dry.r, dry.g, dry.b).mul(vertexColor().rgb).mul(tone).mul(tint).mul(patch).mul(float(1).sub(press.mul(0.32))).mul(float(1).sub(wet.mul(0.06)));
+  // 灑過水的地面:顏色變深、偏暖,邊緣與變乾時依沙粒深淺一塊塊退去
+  const damp = state.z.sub(drying).clamp(0, 1), patchy = wide.b.mul(0.55).add(fine.b.mul(0.3)).add(spread.mul(0.3)), soaked = smoothstep(0.06, 0.6, damp.mul(1.3).sub(float(1).sub(patchy).mul(0.32).mul(smoothstep(0.9, 0.3, damp)))).toVar();
+  const wetted = albedo.mul(mix(vec3(1), vec3(0.49, 0.465, 0.44), soaked));
   // 風起時一縷縷的沙貼著地面流過,只在平坦、未翻動的乾沙上
   const down = p.x.mul(0.92).add(p.z.mul(0.39)), across = p.z.mul(0.92).sub(p.x.mul(0.39));
   // 兩層平滑雜訊以不同速度流動,重疊處才看得到,像一縷縷忽隱忽現的細沙
   const bend = sin(down.div(7)).mul(0.5).add(sin(down.div(17)).mul(1.1)), veins = streakTexture();
   const flow = texture(veins, vec2(down.sub(blowing.travel.mul(1.8)).div(46), across.add(bend).div(9))).r, part = texture(veins, vec2(down.sub(blowing.travel.mul(1.1)).div(83), across.div(31)).add(0.3)).r;
   // 從高處俯看時減弱,否則會像平行的刮痕
-  const veil = smoothstep(0.5, 0.85, flow).mul(smoothstep(0.35, 0.7, part)).mul(blowing.strength).mul(near).mul(sides.y).mul(float(1).sub(loose)).mul(mix(float(0.5), float(0.2), smoothstep(0.25, 0.7, normalize(cameraPosition.sub(p)).y)));
-  const shown = mix(albedo, vec3(dry.r, dry.g, dry.b).mul(1.5), veil);
+  const veil = smoothstep(0.5, 0.85, flow).mul(smoothstep(0.35, 0.7, part)).mul(blowing.strength).mul(near).mul(sides.y).mul(float(1).sub(loose)).mul(float(1).sub(soaked)).mul(mix(float(0.5), float(0.2), smoothstep(0.25, 0.7, normalize(cameraPosition.sub(p)).y)));
+  const shown = mix(wetted, vec3(dry.r, dry.g, dry.b).mul(1.5), veil);
   m.colorNode = shown;
+  // 剛灑過的濕地斜看時微微反映天空
+  const graze = float(1).sub(normalize(cameraPosition.sub(p)).dot(world).clamp(0, 1)), gloss = vec3(0.5, 0.6, 0.72).mul(graze.pow(4)).mul(smoothstep(0.45, 1, damp)).mul(0.3).mul(near);
   // 天光:朝上的面受天空照亮,朝側面與下方的受地面反光;數值配合 skyEnvironment
-  m.emissiveNode = shown.mul(mix(vec3(0.2, 0.16, 0.12), vec3(0.35, 0.37, 0.4), world.y.mul(0.5).add(0.5)));
+  m.emissiveNode = shown.mul(mix(vec3(0.2, 0.16, 0.12), vec3(0.35, 0.37, 0.4), world.y.mul(0.5).add(0.5))).add(gloss);
   return m;
 }

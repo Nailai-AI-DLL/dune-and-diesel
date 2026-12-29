@@ -29,6 +29,9 @@ const VIEWS = {
 const zoom = (from, to, fov = 20) => `g.rig.update=()=>{const c=g.rig.camera;c.position.set(${from});c.lookAt(${to});c.fov=${fov};c.updateProjectionMatrix()};`;
 // 機具近照:只在指名時拍,例:"" exSide,exCab;加其他機具時照樣補一組
 const near = (machine, from, to) => `${machine === 'truck' ? '' : `g.site.truck.x=${machine === 'grader' ? 40 : 20};`}g.rig.update=()=>{const t=g.site.${machine},c=g.rig.camera;c.position.set(t.x+${from[0]},t.y+${from[1]},t.z+${from[2]});c.lookAt(t.x+${to[0]},t.y+${to[1]},t.z+${to[2]})};`;
+const STILL = '{stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0},1/60,undefined,undefined,undefined,undefined,undefined';
+const WATER = (steps) => `{g.menu.host.play('tanker');const s=g.site.tanker;Object.assign(s,{x:1,z:-13,heading:0,spraying:true,flow:1});g.site.excavator.x=-9;g.site.loader.x=-20;for(let i=0;i<${steps};i++)g.site.step(${STILL},{drive:.55,steer:0,spray:1});}`;
+const DRY = (gone) => WATER(330) + `g.site.tanker.spraying=false;g.site.terrain.dried+=${gone};` + zoom([8, 7, -18], [0, 0, -8], 50);
 const CLOSE = {
   // 都市近看:望遠鏡頭,從工地裡看向各面最近的樓;cityRoad 站在圍籬上方看街道
   cityN: zoom([0, 8, 0], [18, 14, 130]), cityS: zoom([0, 8, 0], [-28, 14, -130]), cityE: zoom([0, 8, 0], [130, 14, -30]), cityW: zoom([0, 8, 0], [-130, 14, 28]),
@@ -43,6 +46,11 @@ const CLOSE = {
   grBefore: `{const T=g.site.terrain,s=g.site.grader;let r=7;const R=()=>(r=(r*16807)%2147483647)/2147483647;for(let i=0;i<420;i++)T.deposit(12.5+R()*7,-4+R()*20,.08,.5,1);const go=(d,n)=>{for(let i=0;i<n;i++)g.site.step({stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0},1/60,undefined,undefined,undefined,undefined,{drive:d,steer:0,blade:0,angle:0})};Object.assign(s,{x:16,z:-9});go(0,60)}` + `g.site.truck.x=40;g.rig.update=()=>{const c=g.rig.camera;c.position.set(23,6,-13);c.lookAt(16,0,3)};`,
   grAfter: `{const T=g.site.terrain,s=g.site.grader;let r=7;const R=()=>(r=(r*16807)%2147483647)/2147483647;for(let i=0;i<420;i++)T.deposit(12.5+R()*7,-4+R()*20,.08,.5,1);const go=(d,n)=>{for(let i=0;i<n;i++)g.site.step({stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0},1/60,undefined,undefined,undefined,undefined,{drive:d,steer:0,blade:0,angle:0})};for(let k=0;k<4;k++){Object.assign(s,{x:16,z:-10,heading:0,lift:0});go(1,k<3?800:560)}}` + `g.site.truck.x=40;g.rig.update=()=>{const c=g.rig.camera;c.position.set(23,6,-13);c.lookAt(16,0,3)};`,
   grWork: `{const T=g.site.terrain,s=g.site.grader;for(let i=0;i<420;i++)T.deposit(14+Math.random()*7,-4+Math.random()*22,.08,.5,1);Object.assign(s,{x:17,z:-10,heading:0,lift:0});for(let i=0;i<440;i++)g.site.step({stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0},1/60,undefined,undefined,undefined,undefined,{drive:1,steer:0,blade:0,angle:0})}` + near('grader', [6, 5.5, -7], [0, 0.3, 1]),
+  wtSide: near('tanker', [8, 2.6, 3], [0, 1.3, 0]), wtFront: near('tanker', [-4.2, 2.4, 8], [0, 1.2, 1]), wtRear: near('tanker', [4.2, 3.2, -8], [0, 1.4, -1.5]), wtTop: near('tanker', [3.4, 5.6, -3.4], [0, 2, -0.8]), wtRight: near('tanker', [-6.4, 1.8, -2.6], [0, 1, -0.6]),
+  // 灑水中:先灑出一段濕地,再停在原地噴
+  wtSpray: WATER(200) + near('tanker', [6.5, 3.4, -9.5], [0, 0.9, -3.6]), wtWet: WATER(330) + near('tanker', [9, 9, -20], [-1, 0, -7]), wtLow: WATER(330) + near('tanker', [-3, 1.5, -11], [0, 0.8, -3]),
+  // 變乾:剛灑完、剩一半、剩兩成;車停在畫面外
+  wtDry0: DRY(0), wtDry5: DRY(0.45), wtDry8: DRY(0.75),
   rlDrum: near('roller', [2.6, 1.3, 3.6], [0, 0.7, 1.3]), rlTurn: `g.site.roller.steer=.58;` + near('roller', [4, 5, 5], [0, 0.8, 0]),
   // 鬆土鋪成長條,右半壓過幾趟
   rlWork: `{const T=g.site.terrain,s=g.site.roller;for(let i=0;i<320;i++)T.deposit(18+Math.random()*5,-20+Math.random()*16,.08,.5,1);Object.assign(s,{x:19.4,z:-24,heading:0,shaking:true});const go=()=>{for(let k=0;k<4;k++){for(let i=0;i<900;i++)g.site.step({stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0},1/60,undefined,undefined,undefined,{drive:k%2?-1:1,steer:0,shake:1})}s.z=-25;s.vel.drive=0};go();}` + near('roller', [1.5, 4.2, 20], [1.6, 0, 8]),
@@ -63,6 +71,7 @@ const ride = (digit, yaw, pitch, keys = '', more = '') => `for(const t of ['keyd
 for (const name of Object.keys(CLOSE)) if (/^in[A-Z]/.test(name)) CLOSE[name] = `for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'Digit1'}));` + CLOSE[name];
 Object.assign(CLOSE, {
   tkIn: ride(2, 0, 0.25), tkDown: ride(2, -0.1, 0.75), tkTurn: ride(2, 0, 0.45, 'KeyW KeyA'), tkBed: ride(2, -0.4, 0.6, 'KeyK', 'g.site.truck.load=8;'), tkRight: ride(2, -0.9, 0.25), tkLeft: ride(2, 1.1, 0.2), tkBack: ride(2, 2.6, 0.1), tkScreen: ride(2, -0.75, 0.5, '', 'g.rig.cabFov=35;'),
+  wtIn: ride(7, 0, 0.25), wtAct: ride(7, 0, 0.45, 'KeyW KeyA KeyI'), wtBack: ride(7, 2.6, 0.1), wtScreen: ride(7, -0.75, 0.5, 'KeyI', 'g.rig.cabFov=35;'),
   dzIn: ride(3, 0, 0.25), dzDown: ride(3, 0, 0.8), dzPush: ride(3, 0, 0.45, 'KeyW KeyI'), dzRight: ride(3, -0.75, 0.25), dzLeft: ride(3, 1, 0.2), dzBack: ride(3, 2.4, 0.15), grIn: ride(6, 0, 0.25), grDown: ride(6, 0, 0.8), grAct: ride(6, 0, 0.5, 'KeyW KeyA KeyI'), grRight: ride(6, -0.75, 0.25), grLeft: ride(6, 1, 0.2), grBack: ride(6, 2.4, 0.15), rlIn: ride(5, 0, 0.25), rlDown: ride(5, 0, 0.8), rlShake: ride(5, 0, 0.5, 'KeyW KeyA KeyI'), rlRight: ride(5, -0.75, 0.25), rlLeft: ride(5, 1, 0.2), rlBack: ride(5, 2.4, 0.15), rlScreen: ride(5, -0.75, 0.2, 'KeyI KeyW', 'g.rig.cabFov=35;'),
   dzScreen: ride(3, -0.75, 0.2, '', 'g.rig.cabFov=35;'),
   ldIn: ride(4, 0, 0.25), ldDown: ride(4, 0, 0.8), ldTurn: ride(4, 0, 0.45, 'KeyW KeyD KeyK KeyJ'), ldRight: ride(4, -0.75, 0.25), ldLeft: ride(4, 1, 0.2), ldBack: ride(4, 2.4, 0.15), ldScreen: ride(4, -0.75, 0.2, '', 'g.rig.cabFov=35;'),

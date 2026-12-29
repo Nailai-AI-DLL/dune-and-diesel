@@ -5,10 +5,10 @@ import type { Feel } from '../feel/feel';
 export interface Mix {
   digger: { pitch: number; level: number; bright: number };
   truck: { pitch: number; level: number; bright: number };
-  dozer: Mix['digger']; loader: Mix['digger']; roller: Mix['digger']; grader: Mix['digger'];
+  dozer: Mix['digger']; loader: Mix['digger']; roller: Mix['digger']; grader: Mix['digger']; tanker: Mix['digger'];
   /** 鋼輪的振動聲 */ buzz: { level: number; pitch: number };
   hydraulics: { level: number; pitch: number };
-  dig: number; /** 沙沙的顆粒聲,碎石最明顯 */ grit: number; land: number; bed: number; slide: number; /** 鋼輪壓過鬆土,聲音在壓路機處 */ press: number; tracks: number; wheels: number;
+  dig: number; /** 沙沙的顆粒聲,碎石最明顯 */ grit: number; land: number; bed: number; slide: number; /** 鋼輪壓過鬆土,聲音在壓路機處 */ press: number; /** 水柱噴出與落地的沙沙聲,在灑水車處 */ spray: number; tracks: number; wheels: number;
 }
 /** 由操作強度決定聲音。純函式,方便測試。 */
 export function mix(f: Feel, a: Params['audio']): Mix {
@@ -16,11 +16,12 @@ export function mix(f: Feel, a: Params['audio']): Mix {
   return {
     digger: { pitch: 43 + 26 * f.load, level: a.engine * (0.3 + 0.35 * f.load), bright: 170 + 330 * f.load },
     truck: { pitch: 36 + 20 * f.throttle + 26 * top, level: a.engine * (0.22 + 0.4 * f.throttle + 0.1 * top), bright: 150 + 300 * f.throttle + 150 * top },
-    // 新機具停著時怠速較小聲,六台同時運轉才不會吵
+    // 新機具停著時怠速較小聲,七台同時運轉才不會吵
     dozer: { pitch: 34 + 22 * f.dozerLoad, level: a.engine * (0.12 + 0.5 * f.dozerLoad), bright: 140 + 320 * f.dozerLoad },
     loader: { pitch: 40 + 34 * f.loaderThrottle, level: a.engine * (0.12 + 0.45 * f.loaderThrottle), bright: 150 + 380 * f.loaderThrottle },
     roller: { pitch: 38 + 26 * f.rollerThrottle, level: a.engine * (0.12 + 0.42 * f.rollerThrottle), bright: 145 + 330 * f.rollerThrottle },
     grader: { pitch: 37 + 27 * f.graderThrottle, level: a.engine * (0.12 + 0.46 * f.graderThrottle), bright: 145 + 340 * f.graderThrottle },
+    tanker: { pitch: 36 + 25 * f.tankerThrottle, level: a.engine * (0.12 + 0.44 * f.tankerThrottle), bright: 145 + 330 * f.tankerThrottle },
     buzz: { level: a.engine * 0.5 * f.buzz, pitch: 24 + 6 * f.buzz },
     hydraulics: { level: a.hydraulics * 0.16 * Math.max(f.hydraulics, 0.8 * f.ram, 0.9 * f.tool), pitch: 420 + 240 * Math.max(f.hydraulics, 0.7 * f.tool) - 130 * f.load },
     dig: a.soil * (0.75 + 0.15 * f.coarse) * f.dig,
@@ -29,7 +30,8 @@ export function mix(f: Feel, a: Params['audio']): Mix {
     bed: a.soil * 5 * f.bed * (0.35 + 0.65 * f.hollow),
     slide: a.soil * 1.3 * f.slide,
     press: a.soil * 0.35 * f.press,
+    spray: a.soil * 0.3 * f.spray,
     tracks: a.engine * 0.22 * Math.min(1, Math.max(f.tracks, f.dozerSpeed) / 1.4),
-    wheels: a.engine * 0.25 * Math.max(top, Math.min(1, f.loaderSpeed / 8.5), Math.min(1, f.graderSpeed / 8.5), 0.6 * Math.min(1, f.rollerSpeed / 2.8)),
+    wheels: a.engine * 0.25 * Math.max(top, Math.min(1, f.loaderSpeed / 8.5), Math.min(1, f.graderSpeed / 8.5), Math.min(1, f.tankerSpeed / 8.5), 0.6 * Math.min(1, f.rollerSpeed / 2.8)),
   };
 }

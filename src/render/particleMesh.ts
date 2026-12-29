@@ -17,6 +17,7 @@ function cloudTexture() {
   return new THREE.CanvasTexture(c);
 }
 /** 揚起的細塵比土本身亮且淡 */
+const MIST = new THREE.Color(0xe6ecee);
 const PALE = new THREE.Color(0xf0dfc2);
 
 /**
@@ -61,7 +62,7 @@ export class ParticleMesh {
       // 快速浮現、慢慢淡出;貼近鏡頭時淡掉,不遮視線
       const near = 1.5 + d.size * 0.6, fade = wide > 1 ? Math.sin(Math.PI * t) : Math.min(1, t * 10) * (1 - t) ** 1.5;
       this.look.setXY(i, d.alpha * fade * Math.min(1, Math.max(0, (dist - near) / (2 + d.size))), 1 / Math.max(0.8, d.size * 0.35));
-      this.dust.setColorAt(i, soilColor(d.mix, this.c).lerp(PALE, d.pale).multiplyScalar(0.86 + 0.28 * Math.min(0.5, d.pale)));
+      this.dust.setColorAt(i, d.water ? MIST : soilColor(d.mix, this.c).lerp(PALE, d.pale).multiplyScalar(0.86 + 0.28 * Math.min(0.5, d.pale)));
     };
     dust.forEach((d, i) => put(d, i, 1.5, 1));
     haze.forEach((d, i) => put(d, dust.length + i, 0.7, 2.1));

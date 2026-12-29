@@ -3,13 +3,14 @@ import type { Pose, Vec3 } from './chassis';
 import type { DozerState } from './dozer';
 import { bucketCenter, type ExcavatorState } from './excavator';
 import type { GraderState } from './grader';
+import type { TankerState } from './tanker';
 import { rollerFront, type RollerState } from './roller';
 import { loaderSpheres, type LoaderState } from './loader';
 import { footprintPenetration, truckPenetration, type TruckState } from './truck';
 
-export interface Fleet { excavator: ExcavatorState; truck: TruckState; dozer: DozerState; loader: LoaderState; roller: RollerState; grader: GraderState }
+export interface Fleet { excavator: ExcavatorState; truck: TruckState; dozer: DozerState; loader: LoaderState; roller: RollerState; grader: GraderState; tanker: TankerState }
 export type VehicleName = keyof Fleet;
-export const VEHICLES: readonly VehicleName[] = ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader'];
+export const VEHICLES: readonly VehicleName[] = ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker'];
 
 interface Disc { x: number; z: number; radius: number; top: number }
 interface Ball { at: Vec3; radius: number }

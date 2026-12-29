@@ -123,6 +123,24 @@ export const params = {
     maxSteer: 38 * deg, steerRate: 60 * deg, steerFade: 6,
     maxSlope: 24 * deg, maxRough: 0.55, settleRate: 8, edgeMargin: 6,
   },
+  tanker: {
+    start: { x: -5, z: -9.5, heading: 0 },
+    /** 底盤與駕駛室和卡車相同 */
+    rear: -3.4, front: 3.9, halfWidth: 1.3, cabRear: 1.9, cabHeight: 2.9,
+    wheelbase: 4.2, rearAxle: -1.8, halfLength: 2.7, halfTrack: 1.05,
+    bodyHeight: 2.9, discs: [{ r: -2.4, w: 0, radius: 1.4 }, { r: -0.9, w: 0, radius: 1.4 }, { r: 0.6, w: 0, radius: 1.4 }, { r: 2.6, w: 0, radius: 1.4 }],
+    spray: {
+      /** 噴嘴位置:沿車身與離地高度 */ r: -3.55, y: 0.95,
+      /** 水落在噴嘴後方多遠(中心)、涵蓋的寬與前後長 */ reach: 1.6, width: 6.5, length: 2,
+      /** 淋濕的速度(每秒);開得越慢淋得越濕 */ rate: 4,
+      /** 從全濕到全乾的分鐘數 */ dry: 10,
+      /** 水壓上升與下降的秒數 */ spin: 0.6,
+    },
+    speed: { drive: 25 / 3.6, reverse: 10 / 3.6 },
+    ramp: { start: 3.2, brake: 1.7, coast: 3 },
+    maxSteer: 34 * deg, steerRate: 70 * deg, steerFade: 6,
+    maxSlope: 20 * deg, maxRough: 0.5, settleRate: 8, edgeMargin: 5,
+  },
   /** 場外卸土區:倒在此處的土會慢慢消失。inset 為離地圖邊緣的距離 */
   zone: { size: 20, inset: 10, /** 每秒沉降公尺 */ sinkRate: 0.08 },
   recover: {

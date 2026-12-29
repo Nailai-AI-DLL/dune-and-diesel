@@ -6,34 +6,36 @@ import { Preferences, QUALITY } from './config/settings';
 import { Tuning } from './config/tunables';
 import { Bench } from './dev/bench';
 import { FeelMeter } from './feel/feel';
-import { Particles } from './feel/particles';
+import { laid, Particles } from './feel/particles';
 import { TrackLayer } from './feel/tracks';
 import { Wind } from './feel/wind';
 import { isLang, lang, onLang, setLang, t as say, TITLE, type Key } from './i18n';
 import { Devices } from './input/devices';
-import { DumpLatch, findAim, MouseArm, simpleDozer, simpleGrader, simpleLoader, simpleRoller, simpleTruck } from './input/simple';
-import { dozerCommand, excavatorCommand, graderCommand, HoldTimer, loaderCommand, PAD, rollerCommand, truckCommand } from './input/mapping';
+import { DumpLatch, findAim, MouseArm, simpleDozer, simpleGrader, simpleLoader, simpleRoller, simpleTanker, simpleTruck } from './input/simple';
+import { dozerCommand, excavatorCommand, graderCommand, HoldTimer, loaderCommand, PAD, rollerCommand, tankerCommand, truckCommand } from './input/mapping';
 import { restingBed } from './render/cabMotion';
 import { grime } from './render/cabGlass';
 import { CameraRig, type CameraTarget } from './render/cameraRig';
 import { DozerModel } from './render/dozerModel';
 import { ExcavatorModel } from './render/excavatorModel';
 import { ClodMesh } from './render/clods';
-import { blowing, groundMaterial } from './render/groundMaterial';
+import { blowing, drying, groundMaterial } from './render/groundMaterial';
 import { LoaderModel } from './render/loaderModel';
 import { MarkMap } from './render/markMap';
 import { ParticleMesh } from './render/particleMesh';
 import { GraderModel } from './render/graderModel';
 import { RollerModel } from './render/rollerModel';
 import { createScene } from './render/scene';
+import { TankerModel } from './render/tankerModel';
 import { TerrainMesh } from './render/terrainMesh';
 import { TruckModel } from './render/truckModel';
 import { zoneMarkers } from './render/zoneMarkers';
 import { AutoSave, openSave } from './save/autosave';
 import { browserStore, claimSaving, within, type SiteStore } from './save/siteStore';
 import { VEHICLES, type Fleet, type VehicleName } from './sim/collide';
-import { idleCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTruckCommand } from './sim/command';
+import { idleCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand } from './sim/command';
 import { desertLand } from './sim/land';
+import { sprayCenter } from './sim/tanker';
 import { Site } from './sim/site';
 import { MenuCamera } from './render/menuCamera';
 import { Hints } from './ui/hints';
@@ -100,9 +102,9 @@ async function start() {
   const marks = new MarkMap(renderer, params.world.size), tracks = new TrackLayer(params);
   const models = {
     excavator: new ExcavatorModel(params.excavator, params.dig), truck: new TruckModel(params.truck),
-    dozer: new DozerModel(params.dozer), loader: new LoaderModel(params.loader), roller: new RollerModel(params.roller), grader: new GraderModel(params.grader),
+    dozer: new DozerModel(params.dozer), loader: new LoaderModel(params.loader), roller: new RollerModel(params.roller), grader: new GraderModel(params.grader), tanker: new TankerModel(params.tanker),
   };
-  const pose = (f: Fleet) => { models.excavator.update(f.excavator); models.truck.update(f.truck); models.dozer.update(f.dozer); models.loader.update(f.loader); models.roller.update(f.roller); models.grader.update(f.grader); };
+  const pose = (f: Fleet) => { models.excavator.update(f.excavator); models.truck.update(f.truck); models.dozer.update(f.dozer); models.loader.update(f.loader); models.roller.update(f.roller); models.grader.update(f.grader); models.tanker.update(f.tanker); };
   const ground = new TerrainMesh(site.terrain, groundMaterial({ texture: marks.target.texture, world: params.world.size, texels: marks.target.width }), site.zone), clods = new ClodMesh((x, z) => site.terrain.heightAt(x, z));
   const particles = new Particles((x, z) => site.terrain.heightAt(x, z)), effects = new ParticleMesh(particles);
   const wind = new Wind();
@@ -116,7 +118,7 @@ async function start() {
   addEventListener('resize', resize);
   resize();
 
-  const snapshot = (): Fleet => ({ excavator: { ...site.excavator }, truck: { ...site.truck }, dozer: { ...site.dozer }, loader: { ...site.loader }, roller: { ...site.roller }, grader: { ...site.grader } });
+  const snapshot = (): Fleet => ({ excavator: { ...site.excavator }, truck: { ...site.truck }, dozer: { ...site.dozer }, loader: { ...site.loader }, roller: { ...site.roller }, grader: { ...site.grader }, tanker: { ...site.tanker } });
   let prev = snapshot();
   const setInterior = () => { for (const v of VEHICLES) models[v].setInterior(rig.mode === 'cab' && active === v && !cinematic()); };
   const drive = (name: VehicleName) => {
@@ -183,16 +185,24 @@ async function start() {
   if (bench) for (let i = 0; i < 40; i++) site.terrain.deposit(site.zone.x - 5 + (i % 8) * 1.4, site.zone.z - 4 + Math.floor(i / 8) * 2, 1, 1.5);
 
   /** 行駛揚起的塵土與空中落土帶出的細塵 */
+  const wetAt = (x: number, z: number) => site.terrain.wetAt(x, z);
   const trail = (dt: number) => {
-    const t = site.truck, e = site.excavator, amount = params.feel.dust * dt;
+    const t = site.truck, e = site.excavator, w = site.tanker, amount = params.feel.dust * dt;
+    /** 濕地上揚不起塵 */
+    const puff = (x: number, y: number, z: number, n: number, size: number, alpha: number, rise?: number) => particles.puff(x, y, z, n * laid(wetAt(x, z)), size, alpha, rise);
     const behind = (s: { x: number; y: number; z: number; heading: number }, r: number) => [s.x + Math.sin(s.heading) * r, s.y + 0.2, s.z + Math.cos(s.heading) * r] as const;
-    if (Math.abs(t.vel.drive) > 1) particles.puff(...behind(t, params.truck.rearAxle), Math.abs(t.vel.drive) * 2.2 * amount, 1.5, 0.36);
+    if (Math.abs(t.vel.drive) > 1) puff(...behind(t, params.truck.rearAxle), Math.abs(t.vel.drive) * 2.2 * amount, 1.5, 0.36);
     const l = site.loader, d = site.dozer;
-    if (Math.abs(l.vel.drive) > 1) particles.puff(...behind(l, params.loader.rearAxle), Math.abs(l.vel.drive) * 2.2 * amount, 1.4, 0.33);
-    if (feel.now.dozerSpeed > 0.3) particles.puff(...behind(d, -1.2), feel.now.dozerSpeed * 3 * amount, 1.5, 0.22, 0.3);
-    if (feel.now.tracks > 0.2) particles.puff(...behind(e, 0), feel.now.tracks * 5 * amount, 1.5, 0.22, 0.3);
-    if (feel.now.rollerSpeed > 0.5) particles.puff(...behind(site.roller, params.roller.rearAxle), feel.now.rollerSpeed * 1.6 * amount, 1.3, 0.22, 0.3);
-    if (feel.now.graderSpeed > 1) particles.puff(...behind(site.grader, params.grader.rearAxle), feel.now.graderSpeed * 2 * amount, 1.4, 0.3);
+    if (Math.abs(l.vel.drive) > 1) puff(...behind(l, params.loader.rearAxle), Math.abs(l.vel.drive) * 2.2 * amount, 1.4, 0.33);
+    if (feel.now.dozerSpeed > 0.3) puff(...behind(d, -1.2), feel.now.dozerSpeed * 3 * amount, 1.5, 0.22, 0.3);
+    if (feel.now.tracks > 0.2) puff(...behind(e, 0), feel.now.tracks * 5 * amount, 1.5, 0.22, 0.3);
+    if (feel.now.rollerSpeed > 0.5) puff(...behind(site.roller, params.roller.rearAxle), feel.now.rollerSpeed * 1.6 * amount, 1.3, 0.22, 0.3);
+    if (feel.now.graderSpeed > 1) puff(...behind(site.grader, params.grader.rearAxle), feel.now.graderSpeed * 2 * amount, 1.4, 0.3);
+    if (feel.now.tankerSpeed > 1) puff(...behind(w, params.tanker.rearAxle), feel.now.tankerSpeed * 2.2 * amount, 1.5, 0.36);
+    if (w.flow > 0.3) {
+      const { spray } = params.tanker, at = sprayCenter(w, params.tanker), side = (Math.random() - 0.5) * spray.width * 0.85, x = at.x + Math.cos(w.heading) * side, z = at.z - Math.sin(w.heading) * side;
+      particles.mist(x, site.terrain.heightAt(x, z) + 0.1, z, 26 * w.flow * dt, 0.7, 0.2);
+    }
     particles.veil(site.clods, params.feel.dust, dt);
   };
   const ear = new THREE.Vector3();
@@ -203,6 +213,7 @@ async function start() {
     return { pan: Math.max(-0.7, Math.min(0.7, ear.x / Math.max(d, 8))), near: Math.min(1, 12 / Math.max(12, d)) };
   };
 
+  drying.value = site.terrain.dried;
   // 進場前把所有材質編譯好並實際畫一次,避免開始操作後才停頓
   pose(site);
   effects.warm(); clods.warm();
@@ -336,33 +347,36 @@ async function start() {
     // 沒人開或回到首頁時,壓路機停下振動
     const rollerCmd = active === 'roller' && !atHome ? (simple ? simpleRoller(devices.keys, buttons) : rollerCommand(...input)) : { ...idleRollerCommand(), brake: true, shake: -1 };
     const graderCmd = active === 'grader' && !atHome ? (simple ? simpleGrader(site, devices.keys, buttons, cast) : graderCommand(...input)) : { ...idleGraderCommand(), brake: true };
+    // 沒人開或回到首頁時停止灑水
+    const tankerCmd = active === 'tanker' && !atHome ? (simple ? simpleTanker(devices.keys, buttons) : tankerCommand(...input)) : { ...idleTankerCommand(), brake: true, spray: -1 };
     let stepped = 0;
     for (acc += dt; acc >= step; acc -= step) {
       stepped += step;
       prev = snapshot();
       if (mouse) Object.assign(cmd, arm.command(site, aim, devices.keys, step));
-      site.step(bench ? bench.pilot.command(site, step) : cmd, step, truckCmd, bench ? bench.dozer(step) : dozerCmd, loaderCmd, rollerCmd, graderCmd);
+      site.step(bench ? bench.pilot.command(site, step) : cmd, step, truckCmd, bench ? bench.dozer(step) : dozerCmd, loaderCmd, rollerCmd, graderCmd, tankerCmd);
     }
     if (touched) autosave?.update(dt);
     // 太陡而停下時說明原因,不然像故障
     if (active !== 'excavator') {
-      const m = site[active], gas = { truck: truckCmd, dozer: dozerCmd, loader: loaderCmd, roller: rollerCmd, grader: graderCmd }[active].drive;
+      const m = site[active], gas = { truck: truckCmd, dozer: dozerCmd, loader: loaderCmd, roller: rollerCmd, grader: graderCmd, tanker: tankerCmd }[active].drive;
       stuck = m.steep && Math.abs(gas) > 0.5 && Math.abs(m.vel.drive) < 0.15 && (!('ease' in m) || m.ease > 0.5) ? stuck + dt : 0;
       if (stuck > 0.7) { hints.say(say('say.steep')); stuck = -4; }
     }
     const simulated = performance.now();
     const t = acc / step, view: Fleet = {
       excavator: interpolate(prev.excavator, site.excavator, t), truck: interpolate(prev.truck, site.truck, t),
-      dozer: interpolate(prev.dozer, site.dozer, t), loader: interpolate(prev.loader, site.loader, t), roller: interpolate(prev.roller, site.roller, t), grader: interpolate(prev.grader, site.grader, t),
+      dozer: interpolate(prev.dozer, site.dozer, t), loader: interpolate(prev.loader, site.loader, t), roller: interpolate(prev.roller, site.roller, t), grader: interpolate(prev.grader, site.grader, t), tanker: interpolate(prev.tanker, site.tanker, t),
     };
-    models.roller.clock += stepped;
+    models.roller.clock += stepped; models.tanker.clock += stepped;
+    drying.value = site.terrain.dried;
     pose(view);
     ground.update();
     marks.update(ground.moved, tracks.update(site), cell * 2.4);
     clods.update(site.clods);
     const happenings = site.takeHappenings();
     feel.update(site, happenings, active, stepped);
-    particles.react(happenings, params.feel.dust);
+    particles.react(happenings, params.feel.dust, wetAt);
     trail(dt);
     if (rig.mode === 'cab') {
       const n = feel.now, tremor = params.feel.shake;
@@ -371,20 +385,21 @@ async function start() {
       else if (active === 'dozer') models.dozer.interior.update(dozerCmd, view.dozer, { load: n.dozerLoad, hydraulics: n.tool, tremor }, dt);
       else if (active === 'roller') models.roller.interior.update(rollerCmd, view.roller, { load: n.rollerThrottle, hydraulics: 0, tremor }, dt);
       else if (active === 'grader') models.grader.interior.update(graderCmd, view.grader, { load: n.graderThrottle, hydraulics: n.tool, tremor }, dt);
+      else if (active === 'tanker') models.tanker.interior.update(tankerCmd, view.tanker, { load: n.tankerThrottle, hydraulics: 0, tremor }, dt);
       else models.loader.interior.update(loaderCmd, view.loader, { load: n.loaderThrottle, hydraulics: n.tool, tremor }, dt);
     }
     grime.value = params.feel.glass;
     wind.update(dt);
     // 系統要求減少動態時不吹沙
     const blow = still ? 0 : params.feel.dust;
-    particles.drift(view[active].x, view[active].z, wind, blow, dt);
+    particles.drift(view[active].x, view[active].z, wind, blow, dt, wetAt);
     blowing.travel.value = wind.travel; blowing.strength.value = wind.gust * Math.min(1, blow);
     particles.update(dt, wind);
     const updated = performance.now();
     const me = view[active];
     // 展示鏡頭拍的可能是還沒換過去的那一台
     const target: CameraTarget = {
-      x: me.x, y: me.y, z: me.z, up: 1.8, ahead: { excavator: 2.5, truck: 0, dozer: 1.5, loader: 1.5, roller: 0.6, grader: 0 }[active],
+      x: me.x, y: me.y, z: me.z, up: 1.8, ahead: { excavator: 2.5, truck: 0, dozer: 1.5, loader: 1.5, roller: 0.6, grader: 0, tanker: 0 }[active],
       facing: me.heading + (active === 'excavator' && !simple ? view.excavator.swing : 0),
     };
     const shown = menu?.screen === 'select' ? menu.looking : active, star = view[shown], show = cinematic();
@@ -398,7 +413,7 @@ async function start() {
     sound.duck = playing ? 1 : atHome ? 0.35 : 0;
     effects.update(rig.camera);
     sound.update(feel.now, params.audio, {
-      digger: place(view.excavator), truck: place(view.truck), dozer: place(view.dozer), loader: place(view.loader), roller: place(view.roller), grader: place(view.grader), active: place(me), cut: place(feel.spots.cut),
+      digger: place(view.excavator), truck: place(view.truck), dozer: place(view.dozer), loader: place(view.loader), roller: place(view.roller), grader: place(view.grader), tanker: place(view.tanker), active: place(me), cut: place(feel.spots.cut),
       land: place(feel.spots.land), slide: place(feel.spots.slide),
     }, rig.mode === 'cab', dt);
     const driving = active === 'excavator' && !simple && (devices.keys.has('ShiftLeft') || devices.keys.has('ShiftRight') || !!devices.pad?.buttons[PAD.LB]);
@@ -406,6 +421,7 @@ async function start() {
       : active === 'dozer' ? [dozerCmd.drive, dozerCmd.turn, dozerCmd.blade, 0]
       : active === 'loader' ? [loaderCmd.drive, loaderCmd.steer, loaderCmd.arm, loaderCmd.tilt]
       : active === 'roller' ? [rollerCmd.drive, rollerCmd.steer, -rollerCmd.shake, 0]
+      : active === 'tanker' ? [tankerCmd.drive, tankerCmd.steer, -tankerCmd.spray, 0]
       : active === 'grader' ? [graderCmd.drive, graderCmd.steer, graderCmd.blade, graderCmd.angle]
       : [driving ? cmd.drive : cmd.stick, driving ? cmd.turn : cmd.swing, cmd.boom, cmd.bucket];
     if (playing) hints.update(devices.keys, {

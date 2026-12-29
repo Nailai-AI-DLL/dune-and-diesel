@@ -49,6 +49,10 @@ export const TUNABLES: TunableGroup[] = [
     t('grader.maxSteer', '方向盤轉角', 15, 45, 1, '°', rad), t('grader.speed.lift', '刮刀升降', 0.1, 1, 0.05, 'm/秒'), t('grader.speed.angle', '刮刀轉動', 10, 80, 1, '°/秒', rad),
     t('grader.blade.maxCut', '每次切深', 3, 25, 1, 'cm', 100), t('grader.blade.loadResistance', '刮土阻力', 0, 2, 0.05),
   ] },
+  { name: '灑水車', items: [
+    t('tanker.speed.drive', '最高速度', 8, 40, 1, 'km/h', 3.6), t('tanker.maxSteer', '方向盤轉角', 15, 45, 1, '°', rad),
+    t('tanker.spray.width', '灑水寬度', 3, 10, 0.5, 'm'), t('tanker.spray.rate', '淋濕速度', 1, 10, 0.5), t('tanker.spray.dry', '乾燥時間', 1, 60, 1, '分鐘'),
+  ] },
   { name: '鏡頭與畫面', items: [
     t('camera.follow', '鏡頭跟隨', 0.5, 8, 0.1), t('feel.shake', '鏡頭微震', 0, 200, 5, '%', 100), t('feel.dust', '塵土量', 0, 200, 5, '%', 100), t('feel.glass', '玻璃髒污', 0, 200, 5, '%', 100),
   ] },

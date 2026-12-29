@@ -45,6 +45,16 @@ export const truckPicture = (hinge: Joint, length: number, wall: number, bed: nu
   poly(turn(hinge, bed, [[0, -0.12], [0, 0.06], [length - 0.12, 0.06], [length - 0.12, wall], [length, wall], [length, -0.12]]), LINE);
   for (const r of [2.4, -1.22, -2.38]) wheel(r, 0.5, 0.5);
 });
+/** 灑水車:水壓越足,車後的水灑得越遠 */
+export const tankerPicture = (spray: { r: number; y: number; reach: number; length: number }, flow: number) => (c: Ctx) => sketch(c, 23, 141, 226, (X, Y, poly, wheel) => {
+  poly([{ r: -3.3, y: 0.8 }, { r: -3.3, y: 1.1 }, { r: 3.8, y: 1.1 }, { r: 3.8, y: 0.8 }], DARK);
+  poly([{ r: 1.95, y: 0.9 }, { r: 1.95, y: 2.8 }, { r: 3.55, y: 2.8 }, { r: 3.88, y: 1.7 }, { r: 3.88, y: 0.9 }], BODY);
+  poly([{ r: -3.05, y: 1.2 }, { r: -3.2, y: 1.45 }, { r: -3.2, y: 2.25 }, { r: -3.05, y: 2.5 }, { r: 1.35, y: 2.5 }, { r: 1.5, y: 2.25 }, { r: 1.5, y: 1.45 }, { r: 1.35, y: 1.2 }], LINE);
+  for (const r of [2.4, -1.22, -2.38]) wheel(r, 0.5, 0.5);
+  if (flow < 0.05) return;
+  c.strokeStyle = '#7fd0ff'; c.lineWidth = 3; c.lineCap = 'round';
+  for (const k of [-0.5, 0, 0.5]) { const far = (spray.reach + k * spray.length) * (0.4 + 0.6 * flow); c.beginPath(); c.moveTo(X(spray.r), Y(spray.y)); c.quadraticCurveTo(X(spray.r - far * 0.6), Y(spray.y + 0.15), X(spray.r - far), Y(0.05)); c.stroke(); }
+});
 /** 推土機:edge 為刀刃相對履帶底面的高度,heap 為刀前土量 0–1 */
 export const dozerPicture = (reach: number, height: number, edge: number, heap: number) => (c: Ctx) => sketch(c, 48, 100, 192, (X, Y, poly) => {
   poly([{ r: -1.7, y: 0.1 }, { r: -1.8, y: 0.5 }, { r: -1.5, y: 0.9 }, { r: 1.4, y: 0.9 }, { r: 1.75, y: 0.5 }, { r: 1.55, y: 0.1 }], DARK);

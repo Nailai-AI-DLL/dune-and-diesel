@@ -1,11 +1,11 @@
 import type { Params } from '../config/params';
 import { clamp, worldToBody, type Vec3 } from '../sim/chassis';
 import { VEHICLES, type Fleet } from '../sim/collide';
-import { idleCommand, type DozerCommand, type ExcavatorCommand, type GraderCommand, type LoaderCommand, type RollerCommand, type TruckCommand } from '../sim/command';
+import { idleCommand, type DozerCommand, type ExcavatorCommand, type GraderCommand, type LoaderCommand, type RollerCommand, type TankerCommand, type TruckCommand } from '../sim/command';
 import { armPose, bucketLip, toWorld, type ExcavatorState } from '../sim/excavator';
 import type { DeformableTerrain } from '../sim/terrain';
 import { bedToWorld } from '../sim/truck';
-import { dozerCommand, graderCommand, loaderCommand, rollerCommand, truckCommand } from './mapping';
+import { dozerCommand, graderCommand, loaderCommand, rollerCommand, tankerCommand, truckCommand } from './mapping';
 
 /** 滑鼠簡易模式:滑鼠指位置、左鍵工作、右鍵或空白鍵倒土、WASD 開車。只產生一般操作指令,不改變機具能力。 */
 export interface Aim extends Vec3 { /** 指著卡車車斗 */ truck: boolean }
@@ -90,7 +90,7 @@ export class MouseArm {
     const q = worldToBody(w.excavator, aim);
     if (Math.hypot(q.w, q.r) < 1.5) return; // 點在自己車上
     const spot = this.within(w, aim, NEAR);
-    if ([w.dozer, w.loader, w.roller, w.grader, w.truck].some((o) => Math.hypot(o.x - spot.x, o.z - spot.z) < 2.5)) return 'blocked';
+    if ([w.dozer, w.loader, w.roller, w.grader, w.tanker, w.truck].some((o) => Math.hypot(o.x - spot.x, o.z - spot.z) < 2.5)) return 'blocked';
     this.spot = spot; this.surface = this.spot.y;
     const t = worldToBody(w.excavator, this.spot), d = Math.hypot(t.w, t.r);
     this.profile = Array.from({ length: Math.ceil(d * 4) + 5 }, (_, i) => { const at = toWorld({ ...w.excavator, swing: 0 }, t.w * i / 4 / d, 0, t.r * i / 4 / d); return w.terrain.heightAt(at.x, at.z); });
@@ -269,6 +269,10 @@ export function simpleLoader(w: World, keys: ReadonlySet<string>, b: Buttons): L
 /** 壓路機:按住左鍵振動,放開停止。 */
 export function simpleRoller(keys: ReadonlySet<string>, b: Buttons): RollerCommand {
   return { ...rollerCommand(keys, null, 0), shake: b.work ? 1 : -1 };
+}
+/** 灑水車:按住左鍵灑水,放開停止。 */
+export function simpleTanker(keys: ReadonlySet<string>, b: Buttons): TankerCommand {
+  return { ...tankerCommand(keys, null, 0), spray: b.work ? 1 : -1 };
 }
 /** 平地機:按住左鍵放刀,自動貼齊地面;放開升起。side 為土要往哪一側排,1 為左。 */
 export function simpleGrader(w: World, keys: ReadonlySet<string>, b: Buttons, side: number): GraderCommand {

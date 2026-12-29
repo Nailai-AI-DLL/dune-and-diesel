@@ -28,7 +28,7 @@ export class TerrainMesh {
     const shared = new THREE.BufferAttribute(index, 1);
     for (let z0 = 0; z0 < t.n; z0 += k) for (let x0 = 0; x0 < t.n; x0 += k) {
       const g = new THREE.BufferGeometry(), count = side * side;
-      for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['ground', 2]] as const) {
+      for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['ground', 3]] as const) {
         const attr = new THREE.BufferAttribute(new Float32Array(count * size), size);
         attr.setUsage(THREE.DynamicDrawUsage);
         g.setAttribute(name, attr);
@@ -82,7 +82,9 @@ export class TerrainMesh {
       const around = (t.top(gz * n + Math.max(0, gx - far)) + t.top(gz * n + Math.min(n - 1, gx + far)) + t.top(Math.max(0, gz - far) * n + gx) + t.top(Math.min(n - 1, gz + far) * n + gx)) / 4;
       const shade = 1 - Math.min(0.42, Math.max(0, around - y - 0.05) * 0.45);
       for (let k = 0; k < 3; k++) col[o + k] *= shade;
-      ground[v * 2] = Math.max(loose, cut * 0.75 * (1 - pack)); ground[v * 2 + 1] = cut * (1 - loose) * 0.9 + loose * 0.3 * Math.min(1, m);
+      ground[v * 3] = Math.max(loose, cut * 0.75 * (1 - pack)); ground[v * 3 + 1] = cut * (1 - loose) * 0.9 + loose * 0.3 * Math.min(1, m);
+      // 乾的格子記目前的刻度,之後與濕處之間仍平順過渡
+      ground[v * 3 + 2] = Math.max(t.wet[i], t.dried);
       // 卸土區:淺色邊框,區內略深
       const edge = Math.max(Math.abs(pos[o] - this.zone.x), Math.abs(pos[o + 2] - this.zone.z)) - this.zone.half;
       if (edge < 0) {

@@ -140,7 +140,7 @@ export class Menu {
     if (simple) {
       show('WASD', LAYOUT.dozer.left);
       if (v !== 'truck') add(t('hand.lmb'), t(`work.${v}`));
-      if (v !== 'dozer' && v !== 'roller') add(t('hand.rmb'), t(`dump.${v}`));
+      if (v !== 'dozer' && v !== 'roller' && v !== 'tanker') add(t('hand.rmb'), t(`dump.${v}`));
     } else {
       show('WASD', left); show('IJKL', right);
     }

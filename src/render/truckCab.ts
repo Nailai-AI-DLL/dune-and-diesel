@@ -1,12 +1,13 @@
 import { t } from '../i18n';
 import * as THREE from 'three/webgpu';
 import type { Params } from '../config/params';
-import type { TruckCommand } from '../sim/command';
+import type { TankerCommand, TruckCommand } from '../sim/command';
+import type { TankerState } from '../sim/tanker';
 import type { TruckState } from '../sim/truck';
 import { dirtyGlass } from './cabGlass';
 import { pedals } from './cabMotion';
 import { chair, Instruments, lampSkin, lathe, Lever, Pedal, seal, skins, slopes, SteeringWheel, switches, tremble, type CabFeel, type CabSkin } from './cabParts';
-import { truckPicture } from './cabScreen';
+import { tankerPicture, truckPicture } from './cabScreen';
 import { block, Kit, pipe, rod, slab, soften } from './machineParts';
 
 /** 地板高度、駕駛座左右位置 */
@@ -14,16 +15,15 @@ const FLOOR = 1.18, SEAT = 0.6;
 /** 方向盤一側打到底的轉角:前輪轉角的倍數 */
 const RATIO = 8;
 
-/** 卡車駕駛室內裝。原點與車身相同,+Z 向前、+X 為左。方向盤、踏板、排檔桿與車斗桿跟著真實操作動。 */
-export class TruckCab {
+/** 卡車與灑水車共用的駕駛室內裝。原點與車身相同,+Z 向前、+X 為左。方向盤、踏板與排檔桿跟著真實操作動,黃色桿為各車的工作裝置。 */
+class Room {
   readonly group = new THREE.Group();
   readonly eye: THREE.Vector3;
-  readonly steering: SteeringWheel; readonly gas: Pedal; readonly brake: Pedal; readonly gear: Lever; readonly bedLever: Lever; readonly panel: Instruments;
-  readonly lamps = { reverse: lampSkin(0x4fb4ff), bed: lampSkin(0xffb02e), full: lampSkin(0xff5a2a) };
+  readonly steering: SteeringWheel; readonly gas: Pedal; readonly brake: Pedal; readonly gear: Lever; readonly lever: Lever; readonly panel: Instruments;
   private time = 0;
 
-  constructor(private cfg: Params['truck']) {
-    const s = skins(), k = new Kit(), { front } = cfg;
+  constructor(private body: Pick<Params['truck'], 'front' | 'cabRear'>, lamps: readonly THREE.MeshStandardMaterial[]) {
+    const s = skins(), k = new Kit(), { front } = body;
     this.eye = new THREE.Vector3(SEAT, 2.35, front - 0.92);
     this.shell(k, s); this.furniture(k, s);
     k.into(this.group);
@@ -31,10 +31,10 @@ export class TruckCab {
     this.gas = new Pedal(this.group, SEAT - 0.17, FLOOR + 0.05, front - 0.55, 0.075, 0.2);
     this.brake = new Pedal(this.group, SEAT + 0.0, FLOOR + 0.09, front - 0.55, 0.11, 0.12);
     this.gear = new Lever(this.group, 0.28, 1.604, front - 0.6, 0.3, s.grip);
-    this.bedLever = new Lever(this.group, 0.12, 1.604, front - 0.6, 0.25, s.yellow);
+    this.lever = new Lever(this.group, 0.12, 1.604, front - 0.6, 0.25, s.yellow);
     // 踏板的腳跟座
     k.add(s.frame, block(0.05, 0.05, 0.03, 0.006), SEAT - 0.17, FLOOR + 0.03, front - 0.55).add(s.frame, block(0.08, 0.09, 0.03, 0.006), SEAT, FLOOR + 0.05, front - 0.55);
-    this.panel = new Instruments(this.group, Object.values(this.lamps));
+    this.panel = new Instruments(this.group, [...lamps]);
     this.panel.place([0.16, 1.99, front - 0.33], 26, -30);
     // 螢幕支臂:由機背接到儀表台頂面
     const back = new THREE.Vector3(0, -0.05, 0.03).applyMatrix4(this.panel.pod.matrix);
@@ -44,7 +44,7 @@ export class TruckCab {
   }
 
   private shell(k: Kit, s: CabSkin) {
-    const { front: f, cabRear: r } = this.cfg, W = 1.17, mid = (f + r) / 2;
+    const { front: f, cabRear: r } = this.body, W = 1.17, mid = (f + r) / 2;
     for (const a of [-1, 1]) {
       const x = a * W, near = a * (W - 0.035);
       // 門板與後側板、窗台、上框
@@ -74,7 +74,7 @@ export class TruckCab {
   }
 
   private furniture(k: Kit, s: CabSkin) {
-    const f = this.cfg.front;
+    const f = this.body.front;
     for (const x of [-SEAT, SEAT]) { chair(k, x, FLOOR - 0.055, 2.88); k.add(s.fabric, block(0.26, 0.18, 0.1, 0.04), x, FLOOR + 1.13, 2.35, { x: -8 }); for (const a of [-0.07, 0.07]) k.add(s.metal, rod(0.007, 0.16, 'y', 10), x + a, FLOOR + 1.04, 2.365, { x: -8 }); }
     // 儀表台:橫過整個車頭,駕駛側有儀表罩
     k.add(s.plastic, slab(soften([[f - 0.07, 1.3], [f - 0.07, 1.735], [f - 0.24, 1.785], [f - 0.4, 1.74], [f - 0.43, 1.52], [f - 0.32, 1.3]], 0.05), 2.28, 0.02));
@@ -92,7 +92,7 @@ export class TruckCab {
   }
 
   private glass() {
-    const { front: f, cabRear: r } = this.cfg, W = 1.145;
+    const { front: f, cabRear: r } = this.body, W = 1.145;
     this.group.add(
       dirtyGlass([[[-W, 1.73, f - 0.05], [W, 1.73, f - 0.05]], [[-W, 2.75, f - 0.218], [W, 2.75, f - 0.218]]], { wipers: [[-0.95, 0.0, 0.14, 0.86], [0.15, 0.0, 0.14, 0.86]], seed: 4 }),
       dirtyGlass([[[1.2, 1.78, r + 0.1], [1.2, 1.78, f - 0.12]], [[1.2, 2.72, r + 0.1], [1.2, 2.72, f - 0.25]]], { seed: 5, heavy: 1.1 }),
@@ -101,21 +101,55 @@ export class TruckCab {
     );
   }
 
-  /** 只在駕駛艙視角時每幀呼叫 */
-  update(cmd: TruckCommand, s: TruckState, feel: CabFeel, dt: number) {
-    const { bed, speed } = this.cfg, p = pedals(cmd.drive, s.vel.drive), kmh = Math.abs(s.vel.drive) * 3.6;
+  /** 開車的動作;work 為黃色桿的推拉(+ 往前)。回傳儀表共用的讀數 */
+  protected drive(cmd: { drive: number; steer: number }, s: { steer: number; vel: { drive: number } }, work: number, feel: CabFeel, dt: number) {
+    const p = pedals(cmd.drive, s.vel.drive), kmh = Math.abs(s.vel.drive) * 3.6;
     this.time += dt;
     const jitter = (k: number) => tremble(this.time, k, feel);
     this.steering.update(s.steer * RATIO, p.gear, dt, jitter(0));
     this.gas.update(p.gas, dt); this.brake.update(p.brake, dt);
     this.gear.update(p.gear, dt, jitter(1) * 1.5);
-    // 往後拉為升起車斗
-    this.bedLever.update(-cmd.bed, dt, jitter(2) * 1.5);
+    this.lever.update(work, dt, jitter(2) * 1.5);
     const backing = s.vel.drive < -0.1;
+    return { kmh, backing, jitter, mode: backing ? 'cab.reverse' : kmh > 0.5 ? 'cab.drive' : 'cab.stop', reading: { label: t('cab.speed'), text: `${Math.round(kmh)} km/h` } } as const;
+  }
+}
+
+/** 卡車:黃色桿控制車斗 */
+export class TruckCab extends Room {
+  readonly lamps: Record<'reverse' | 'bed' | 'full', THREE.MeshStandardMaterial>;
+  constructor(private cfg: Params['truck']) {
+    const lamps = { reverse: lampSkin(0x4fb4ff), bed: lampSkin(0xffb02e), full: lampSkin(0xff5a2a) };
+    super(cfg, Object.values(lamps)); this.lamps = lamps;
+  }
+  get bedLever() { return this.lever; }
+
+  /** 只在駕駛艙視角時每幀呼叫 */
+  update(cmd: TruckCommand, s: TruckState, feel: CabFeel, dt: number) {
+    // 往後拉為升起車斗
+    const { bed, speed } = this.cfg, { kmh, backing, jitter, mode, reading } = this.drive(cmd, s, -cmd.bed, feel, dt);
     this.panel.update([0.2 + 0.65 * feel.load, 0.02 + 0.93 * (kmh / 3.6 / speed.drive)], [backing, s.bed > 0.03, s.load > bed.capacity * 0.95], {
-      mode: t(s.bed > 0.03 ? 'cab.bedUp' : backing ? 'cab.reverse' : kmh > 0.5 ? 'cab.drive' : 'cab.stop'), moving: kmh > 0.5, ...slopes(this.group),
+      mode: t(s.bed > 0.03 ? 'cab.bedUp' : mode), moving: kmh > 0.5, ...slopes(this.group),
       picture: truckPicture(bed.hinge, bed.length, bed.wall, s.bed, s.load / bed.capacity),
-      amount: { label: t('cab.bed'), value: s.load, full: bed.capacity }, effort: feel.load, reading: { label: t('cab.speed'), text: `${Math.round(kmh)} km/h` },
+      amount: { label: t('cab.bed'), value: s.load, full: bed.capacity }, effort: feel.load, reading,
+    }, dt, jitter);
+  }
+}
+
+/** 灑水車:黃色桿往前推開始灑水、往後拉停止 */
+export class TankerCab extends Room {
+  readonly lamps: Record<'reverse' | 'spray' | 'soaked', THREE.MeshStandardMaterial>;
+  constructor(private cfg: Params['tanker']) {
+    const lamps = { reverse: lampSkin(0x4fb4ff), spray: lampSkin(0xffb02e), soaked: lampSkin(0x45d17a) };
+    super(cfg, Object.values(lamps)); this.lamps = lamps;
+  }
+
+  update(cmd: TankerCommand, s: TankerState, feel: CabFeel, dt: number) {
+    const { kmh, backing, jitter, mode, reading } = this.drive(cmd, s, cmd.spray, feel, dt);
+    this.panel.update([0.2 + 0.65 * feel.load, 0.02 + 0.93 * (kmh / 3.6 / this.cfg.speed.drive)], [backing, s.spraying, s.soak > 0.85], {
+      mode: t(s.spraying ? 'cab.spraying' : mode), moving: kmh > 0.5, ...slopes(this.group),
+      picture: tankerPicture(this.cfg.spray, s.flow),
+      amount: { label: t('cab.soak'), value: s.soak, full: 1, text: s.flow > 0.05 ? `${Math.round(s.soak * 100)}%` : '–' }, effort: feel.load, reading,
     }, dt, jitter);
   }
 }

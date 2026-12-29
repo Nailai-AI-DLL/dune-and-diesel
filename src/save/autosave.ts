@@ -21,10 +21,10 @@ export class AutoSave {
   private wait = 0; private saved: string; private off = false; private failing = false;
   /** onState 在存檔由正常變失敗、或恢復正常時呼叫 */
   constructor(private site: Site, private store: SiteStore, private view: () => { active: VehicleName; cab: boolean }, private onState: (ok: boolean) => void) { this.saved = this.mark(); }
-  /** 工地目前狀態的簡短記號,沒變就不必存 */
+  /** 工地目前狀態的簡短記號,沒變就不必存。地面還濕著時,乾了一點也算有變 */
   private mark() {
-    const { site } = this, { active, cab } = this.view(), fleet = VEHICLES.map((v) => Object.values(site[v]).map((x) => (typeof x === 'number' ? Math.round(x * 1000) : 0)).join());
-    return `${active} ${cab} ${site.terrain.changes} ${site.clods.length} ${fleet.join(' ')}`;
+    const { site } = this, { active, cab } = this.view(), t = site.terrain, fleet = VEHICLES.map((v) => Object.values(site[v]).map((x) => (typeof x === 'number' ? Math.round(x * 1000) : 0)).join());
+    return `${active} ${cab} ${t.changes} ${t.damp ? Math.floor(t.dried * 50) : 'dry'} ${site.clods.length} ${fleet.join(' ')}`;
   }
   update(dt: number) { if ((this.wait += dt) >= EVERY) void this.flush(); }
   async flush(): Promise<void> {

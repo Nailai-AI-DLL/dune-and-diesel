@@ -17,7 +17,7 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? '通過' : '失�
 async function connect(target) {
   const ws = new WebSocket(target.webSocketDebuggerUrl), waiting = new Map(); let id = 0;
   await new Promise((r) => { ws.onopen = r; });
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { waiting.get(m.id)?.(m.result ?? m); waiting.delete(m.id); } else if (m.method === 'Runtime.exceptionThrown') check('頁面沒有錯誤', false, m.params.exceptionDetails.exception?.description); };
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { waiting.get(m.id)?.(m.result ?? m); waiting.delete(m.id); } else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') check('主控台沒有錯誤(含著色器)', false, m.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 300)); else if (m.method === 'Runtime.exceptionThrown') check('頁面沒有錯誤', false, m.params.exceptionDetails.exception?.description); };
   const call = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id, ok); setTimeout(() => no(new Error(`${method} 逾時`)), 15000).unref(); ws.send(JSON.stringify({ id, method, params })); });
   await call('Runtime.enable'); await call('Page.enable');
   const run = async (expression) => { const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result?.value; };
@@ -109,7 +109,18 @@ try {
   await mouse('mousedown', 2); await mouse('mouseup', 2); await sleep(2200); const kept = await p.run('__game.site.grader.angle'); await p.run('__game.autosave.flush()'); await p.reload(); await p.run('__game.menu.host.play()'); await sleep(2500);
   check('滑鼠模式換邊後重新整理,刀不會自己轉回去', kept < -0.3 && await p.run(`__game.active==='grader'&&__game.site.grader.angle<-0.3`), `${kept.toFixed(2)} → ${(await p.run('__game.site.grader.angle')).toFixed(2)}`);
   await mouse('pointerdown', 0); await sleep(1500); check('滑鼠模式按住左鍵放刀', await p.run('Math.abs(__game.site.grader.lift)<0.03')); await p.run('__game.menu.host.home()'); await sleep(1200); await mouse('pointerup', 0);
-  await p.run('__game.menu.host.change({simple:false})'); await p.run(`__game.menu.host.play('grader')`); await sleep(400); await key('keydown', 'KeyE'); await key('keyup', 'KeyE'); await sleep(300); check('平地機的下一台回到挖土機', await p.run(`__game.active==='excavator'`));
+  await p.run('__game.menu.host.change({simple:false})'); await p.run(`__game.menu.host.play('grader')`); await sleep(400); await key('keydown', 'KeyE'); await key('keyup', 'KeyE'); await sleep(300); check('平地機的下一台是灑水車', await p.run(`__game.active==='tanker'`));
+
+  // 灑水車:真的按鍵操作,放開右手維持灑水;換車、回首頁都會停
+  const wet = '__game.site.terrain.wet.filter((v)=>v>__game.site.terrain.dried+.3).length', tap = async (code, ms = 100) => { await key('keydown', code); await sleep(ms); await key('keyup', code); };
+  await tap('KeyE'); await sleep(300); check('灑水車的下一台回到挖土機', await p.run(`__game.active==='excavator'`));
+  await tap('Digit7'); await sleep(300); await tap('KeyI', 150); await tap('KeyW', 3000);
+  check('7 換到灑水車,I 灑水、W 前進會灑濕地面', await p.run(`__game.active==='tanker'&&__game.site.tanker.spraying&&__game.site.tanker.travel>3&&__game.feel.now.spray===1&&${wet}>300`), `${await p.run(wet)} 格`); await picture('tanker');
+  await tap('KeyK', 150); await sleep(900); check('K 停止灑水', await p.run('__game.site.tanker.flow===0'));
+  await tap('KeyI', 150); await sleep(700); await p.run('__game.menu.host.home()'); await sleep(900); check('灑水中回首頁,自動停水', await p.run('__game.site.tanker.flow===0')); await p.run(`__game.menu.host.play('tanker')`); await sleep(400);
+  await tap('KeyI', 150); await sleep(700); const on = await p.run('__game.site.tanker.flow'); await tap('KeyE'); await sleep(900); check('灑水中換車,自動停水', on === 1 && await p.run(`__game.active==='excavator'&&__game.site.tanker.flow===0`));
+  await p.run('__game.menu.host.change({simple:true})'); await p.run(`__game.menu.host.play('tanker')`); await sleep(500); await mouse('pointerdown', 0); await sleep(900); const held = await p.run('__game.site.tanker.flow'); await mouse('pointerup', 0); await sleep(900);
+  check('滑鼠模式按住左鍵灑水,放開停止', held === 1 && await p.run('__game.site.tanker.flow===0')); await p.run('__game.menu.host.change({simple:false})');
 
   // 每種語言、每個畫面、三種視窗大小:文字不超出按鈕,內容不超出視窗,捲動後看得到全部
   const bad = [];
@@ -117,9 +128,9 @@ try {
   for (const [w, h] of [[1440, 860], [1024, 600], [760, 560]]) { await size(w, h); for (let l = 0; l < 5; l++) {
     await p.run(`__game.menu.open('settings')`); await p.run(`document.querySelector('.fields .choice').children[${l}].click()`); const lang = await p.run('document.documentElement.lang');
     for (const s of ['home', 'select', 'how', 'settings', 'fresh', 'pause', 'photo']) { await p.run(`__game.menu.open('${s}')`); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} ${s} ${r}`); if (w === 1440) await picture(`${s}-${lang}`); }
-    // 操作中的按鍵提示,六台機具與兩種操作方式
+    // 操作中的按鍵提示,七台機具與兩種操作方式
     await p.run('__game.menu.host.play()'); await sleep(80);
-    for (const mode of [0, 1]) { for (const d of [1, 2, 3, 4, 5, 6]) { await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'Digit${d}'}))`); await sleep(70); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} 提示${d}-${mode} ${r}`); const over = await p.run(`(()=>{const [a,b]=document.querySelectorAll('.hints .stick'),f=document.querySelector('.hints p').getBoundingClientRect(),q=(r)=>Math.min(r.right,f.right)-Math.max(r.left,f.left)>1&&Math.min(r.bottom,f.bottom)-Math.max(r.top,f.top)>1;return q(a.getBoundingClientRect())||q(b.getBoundingClientRect())})()`); if (over) bad.push(`${lang} ${w} 提示重疊`); if (w === 1440 && d === 1) await picture(`play${mode}-${lang}`); }
+    for (const mode of [0, 1]) { for (const d of [1, 2, 3, 4, 5, 6, 7]) { await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'Digit${d}'}))`); await sleep(70); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} 提示${d}-${mode} ${r}`); const over = await p.run(`(()=>{const [a,b]=document.querySelectorAll('.hints .stick'),f=document.querySelector('.hints p').getBoundingClientRect(),q=(r)=>Math.min(r.right,f.right)-Math.max(r.left,f.left)>1&&Math.min(r.bottom,f.bottom)-Math.max(r.top,f.top)>1;return q(a.getBoundingClientRect())||q(b.getBoundingClientRect())})()`); if (over) bad.push(`${lang} ${w} 提示重疊`); if (w === 1440 && d === 1) await picture(`play${mode}-${lang}`); }
       await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'KeyT'}))`); await sleep(70); }
   } }
   check('五種語言的版面都放得下', !bad.length, bad.slice(0, 12).join('\n  '));

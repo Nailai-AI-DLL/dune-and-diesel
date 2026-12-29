@@ -45,9 +45,13 @@ try {
   check('挖完立刻重新整理,坑還在', d < natural - 1.5, `${natural.toFixed(2)} → ${d.toFixed(2)}`);
   check('載土與目前機具也還在', await p.run(`Math.abs(__game.site.truck.load-7)<.01&&__game.active==='dozer'`)); check('顯示已接續', (await p.run(note)).includes('已接續'));
 
-  // 壓路機與平地機出現之前的存檔:拿掉它們再重新整理,進度仍要接得回來
-  await p.run('__game.autosave.flush()'); await p.run(`(async()=>{__game.autosave.flush=async()=>{};const db=await new Promise((ok)=>{const r=indexedDB.open('excavator-site');r.onsuccess=()=>ok(r.result)}),t=db.transaction('now','readwrite'),s=t.objectStore('now');const v=await new Promise((ok)=>{const r=s.get('state');r.onsuccess=()=>ok(r.result)});delete v.site.fleet.roller;delete v.site.fleet.grader;s.put(v,'state');await new Promise((ok)=>{t.oncomplete=ok});db.close()})()`);
-  await p.reload(); check('加入壓路機與平地機之前的存檔仍可接續', await p.run(`${depth(12, 14)}<${natural}-1.5&&__game.active==='dozer'&&Number.isFinite(__game.site.roller.x)&&Number.isFinite(__game.site.grader.x)`) && (await p.run(note)).includes('已接續'));
+  // 濕地:灑過水的地方重新整理後還是濕的,過了很久才開也不會突然變乾
+  await p.run(`{const t=__game.site.terrain;for(let i=0;i<60;i++)t.moisten(0,12,0,6,2,5,.2)} 0`); const damp = await p.run('__game.site.terrain.wetAt(0,12)'); await p.reload();
+  const later = await p.run('__game.site.terrain.wetAt(0,12)'); check('灑濕的地面重新整理後還是濕的', damp > 0.95 && later > damp - 0.1 && later <= damp, `${damp.toFixed(3)} → ${later.toFixed(3)}`);
+
+  // 壓路機、平地機與灑水車出現之前的存檔:拿掉它們再重新整理,進度仍要接得回來
+  await p.run('__game.autosave.flush()'); await p.run(`(async()=>{__game.autosave.flush=async()=>{};const db=await new Promise((ok)=>{const r=indexedDB.open('excavator-site');r.onsuccess=()=>ok(r.result)}),t=db.transaction('now','readwrite'),s=t.objectStore('now');const v=await new Promise((ok)=>{const r=s.get('state');r.onsuccess=()=>ok(r.result)});delete v.site.fleet.roller;delete v.site.fleet.grader;delete v.site.fleet.tanker;delete v.site.dried;await new Promise((ok)=>{const c=s.openCursor();c.onsuccess=()=>{const q=c.result;if(!q)return ok();if(q.value.wet){delete q.value.wet;q.update(q.value)}q.continue()}});s.put(v,'state');await new Promise((ok)=>{t.oncomplete=ok});db.close()})()`);
+  await p.reload(); check('加入壓路機、平地機與灑水車之前的存檔仍可接續', await p.run(`${depth(12, 14)}<${natural}-1.5&&__game.active==='dozer'&&Number.isFinite(__game.site.roller.x)&&Number.isFinite(__game.site.grader.x)&&Number.isFinite(__game.site.tanker.x)&&__game.site.terrain.wetAt(0,12)===0`) && (await p.run(note)).includes('已接續'));
 
   await p.run(dig(-14, 16, -2)); await sleep(3000);
   // 強制結束,頁面沒有機會存,只能靠定時保存

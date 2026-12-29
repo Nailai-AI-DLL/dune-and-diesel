@@ -45,7 +45,7 @@ describe('工地存檔', () => {
     expect(b.totalVolume()).toBeCloseTo(a.totalVolume(), 2);
     // 還在崩落的格子都會重新檢查
     expect(b.terrain.activeCells).toBeGreaterThanOrEqual(a.terrain.activeCells);
-    for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader'] as const) {
+    for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker'] as const) {
       const { vel, ...pose } = a[v], { vel: stopped, ...got } = b[v];
       expect(got).toEqual(pose); expect(Object.keys(stopped)).toEqual(Object.keys(vel)); expect(Object.values(stopped).every((x) => x === 0)).toBe(true);
     }
@@ -76,8 +76,8 @@ describe('工地存檔', () => {
     expect(a.roller.travel).not.toBe(0); expect(t.hard.reduce((m, v) => Math.min(m, v), 0)).toBeGreaterThanOrEqual(rock - 1e-9);
     expect(a.totalVolume()).toBeCloseTo(before, 5); expect(put(new Site(params), take(a))).toBe(true);
   });
-  /** 壓路機出現之前的存檔:沒有它和平地機,也沒有壓實層 */
-  const older = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).roller; delete (s.state.fleet as Partial<SiteState['fleet']>).grader; for (const t of s.tiles) { delete t.packed; delete t.packedMix; } return s; };
+  /** 壓路機出現之前的存檔:沒有它、平地機與灑水車,也沒有壓實層與濕度 */
+  const older = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).roller; delete (s.state.fleet as Partial<SiteState['fleet']>).grader; delete (s.state.fleet as Partial<SiteState['fleet']>).tanker; delete s.state.dried; for (const t of s.tiles) { delete t.wet; delete t.packed; delete t.packedMix; } return s; };
   it('平地機出現之前的存檔:壓路機與壓實層照舊,只補上平地機;起點有坑時改放附近', () => {
     const a = worked(), t = a.terrain; Object.assign(a.roller, { x: 25, z: 20, shaking: true });
     t.packed[0] = 0; const s = take(a); delete (s.state.fleet as Partial<SiteState['fleet']>).grader;
@@ -95,6 +95,36 @@ describe('工地存檔', () => {
     for (let i = 0; i < 180; i++) a.step(idleCommand(), DT, undefined, undefined, undefined, undefined, { drive: 1, steer: 0, blade: -1, angle: 1 });
     expect(a.grader.travel).toBeGreaterThan(2); expect(t.hard.reduce((m, v) => Math.min(m, v), 0)).toBeGreaterThanOrEqual(rock - 1e-9);
     expect(a.totalVolume()).toBeCloseTo(before, 5); expect(put(new Site(params), take(a))).toBe(true);
+  });
+  it('灑水車出現之前的存檔:其他機具與壓實層照舊,只補上灑水車,地面都是乾的;起點有坑時改放附近', () => {
+    const strip = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).tanker; delete s.state.dried; return s; };
+    const a = worked(); Object.assign(a.grader, { x: 25, z: 20 }); const b = fresh(); expect(put(b, strip(a))).toBe(true);
+    expect(b.grader).toMatchObject({ x: 25, z: 20 }); expect(b.tanker).toMatchObject(params.tanker.start); expect(b.terrain.dried).toBe(0); expect(b.terrain.wet.every((v) => v === 0)).toBe(true);
+    const { x, z } = params.tanker.start, pit = worked(); for (let i = -6; i <= 6; i += 0.5) for (let j = -6; j <= 6; j += 0.5) pit.terrain.cut(x + i, z + j, -3);
+    const c = fresh(); expect(put(c, strip(pit))).toBe(true);
+    expect(Math.hypot(c.tanker.x - x, c.tanker.z - z)).toBeGreaterThan(3); expect(Math.max(...fleetContacts('tanker', c, params))).toBeLessThan(0);
+  });
+  it('灑濕的地面接得回來,接續後繼續變乾;不會自己灑水;沒灑過的地塊不多存', () => {
+    const a = fresh(), t = a.terrain, w = a.tanker; Object.assign(a.loader, { x: 40 });
+    for (let i = 0; i < 5000; i++) a.step(idleCommand(), DT); // 先過一段時間,濕度刻度不從 0 開始
+    for (let i = 0; i < 180; i++) a.step(idleCommand(), DT, undefined, undefined, undefined, undefined, undefined, { drive: 1, steer: 0, spray: 1 });
+    expect(w.spraying).toBe(true); expect(t.dried).toBeGreaterThan(0.1); const n = t.wet.filter((v) => v > t.dried).length; expect(n).toBeGreaterThan(200);
+    const saved = take(a), b = fresh(); expect(put(b, saved)).toBe(true);
+    expect(b.tanker).toMatchObject({ spraying: false, flow: 0, x: w.x, z: w.z });
+    for (let i = 0; i < t.wet.length; i++) if (Math.abs(Math.max(0, b.terrain.wet[i] - b.terrain.dried) - Math.max(0, t.wet[i] - t.dried)) > 1e-6) throw new Error(`第 ${i} 格濕度不同`);
+    const at = [w.x, w.z - 6] as const, was = b.terrain.wetAt(...at); expect(was).toBeGreaterThan(0.3);
+    for (let i = 0; i < 600; i++) b.step(idleCommand(), DT); expect(b.terrain.wetAt(...at)).toBeLessThan(was); expect(b.terrain.wetAt(...at)).toBeGreaterThan(was - 0.03);
+    // 只灑水、沒動過土的地塊也要存;沒灑過的不記濕度
+    expect(saved.tiles.some((q) => q.wet)).toBe(true); expect(take(worked()).tiles.every((q) => !q.wet)).toBe(true);
+    const spoils: ((q: TileSave, s: Snapshot) => void)[] = [(q) => { q.wet![0] = NaN; }, (q) => { q.wet = q.wet!.slice(1); }, (q) => { q.wet![0] = 9; }, (_q, s) => { s.state.dried = NaN; }, (_q, s) => { s.state.dried = -1; }, (_q, s) => { s.state.dried = 1e9; }];
+    for (const spoil of spoils) { const s = take(a); a.terrain.resave(); const again = s.tiles.length ? s : take(a); spoil(again.tiles.find((q) => q.wet)!, again); expect(put(fresh(), again)).toBe(false); a.terrain.resave(); }
+  });
+  it('車停著、只是地面慢慢變乾時也會存,重新載入不會又變濕;全乾之後不再存', async () => {
+    const { store, box } = memory(), a = fresh(), t = a.terrain, auto = new AutoSave(a, store, () => ({ active: 'tanker', cab: false }), () => {});
+    for (let i = 0; i < 40; i++) t.moisten(16, 10, 0, 6, 6, 9, 0.3); await auto.flush(); expect(t.wetAt(16, 10)).toBeGreaterThan(0.95);
+    t.dried += 0.6; await auto.flush(); const b = fresh(); await openSave(b, store); expect(b.terrain.wetAt(16, 10)).toBeCloseTo(t.wetAt(16, 10), 5); expect(b.terrain.damp).toBe(true);
+    t.dried += 0.6; await auto.flush(); const c = fresh(); await openSave(c, store); expect(c.terrain.wetAt(16, 10)).toBe(0);
+    const state = box.state; t.dried += 5; await auto.flush(); expect(box.state).toBe(state);
   });
   it('壓路機出現之前的存檔照樣接得回來,壓路機停在起點', () => {
     const a = worked(), b = fresh(); expect(put(b, older(a))).toBe(true);
@@ -125,7 +155,7 @@ describe('工地存檔', () => {
   });
   it('損壞或對不上地圖的存檔一律拒絕,工地保持原樣', () => {
     const good = worked(), bad: [string, (s: Snapshot) => void][] = [
-      ['位置不是數字', (s) => { s.state.fleet.truck.x = NaN; }], ['機具在場外', (s) => { s.state.fleet.loader.z = 500; }], ['壓路機壞掉', (s) => { s.state.fleet.roller.steer = NaN; }], ['平地機壞掉', (s) => { s.state.fleet.grader.float = NaN; }], ['少一台', (s) => { delete (s.state.fleet as Partial<SiteState['fleet']>).dozer; }],
+      ['位置不是數字', (s) => { s.state.fleet.truck.x = NaN; }], ['機具在場外', (s) => { s.state.fleet.loader.z = 500; }], ['壓路機壞掉', (s) => { s.state.fleet.roller.steer = NaN; }], ['灑水車壞掉', (s) => { s.state.fleet.tanker.flow = NaN; }], ['平地機壞掉', (s) => { s.state.fleet.grader.float = NaN; }], ['少一台', (s) => { delete (s.state.fleet as Partial<SiteState['fleet']>).dozer; }],
       ['少欄位', (s) => { delete (s.state.fleet.excavator as { boom?: number }).boom; }], ['速度壞掉', (s) => { s.state.fleet.excavator.vel = null as never; }],
       ['高度壞掉', (s) => { s.tiles[0].hard[0] = NaN; }], ['格子超出', (s) => { s.tiles[0].at[0] = 1e9; }], ['長度不同', (s) => { s.tiles[0].loose = s.tiles[0].loose.slice(1); }],
       ['負的鬆土', (s) => { s.tiles[0].loose[0] = -1; }], ['地圖不同', (s) => { s.state.map.land[100] += 0.5; }], ['格子大小不同', (s) => { s.state.map.n = 512; }],

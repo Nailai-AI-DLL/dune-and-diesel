@@ -3,8 +3,10 @@ import type { Clod, Happening } from '../sim/site';
 export interface Grain {
   x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; alpha: number;
   /** 土質 0–2,決定顏色 */ mix: number;
-  /** 塵土的起始角度與轉速 */ turn: number; spin: number; /** 揚塵泛白的程度;還成團往下掉的細土接近土色 */ pale: number;
+  /** 塵土的起始角度與轉速 */ turn: number; spin: number; /** 揚塵泛白的程度;還成團往下掉的細土接近土色 */ pale: number; /** 水霧,不是塵土 */ water?: boolean;
 }
+/** 地面濕度 0–1 時還會揚起多少塵 */
+export const laid = (wet: number) => 1 - 0.95 * Math.min(1, wet * 1.8);
 const BREEZE = { x: 0.35, z: 0.15 };
 
 /**
@@ -31,6 +33,14 @@ export class Particles {
     for (let k = this.count(n * this.room(this.dust, this.maxDust)); k > 0 && this.dust.length < this.maxDust; k--)
       this.dust.push(this.cloud(x + this.spread(size * 0.5), y + this.random() * size * 0.4, z + this.spread(size * 0.5),
         0.35 + this.spread(0.7), rise * (0.4 + this.random()), 0.15 + this.spread(0.7), 1.4 + this.random() * 1.8, size * (0.7 + this.random() * 0.6), alpha * (0.6 + this.random() * 0.4), mix));
+  }
+
+  /** 水打到地面濺起的薄霧 */
+  mist(x: number, y: number, z: number, n: number, size: number, alpha: number) {
+    for (let k = this.count(n * this.room(this.dust, this.maxDust)); k > 0 && this.dust.length < this.maxDust; k--) {
+      const g = this.cloud(x + this.spread(0.6), y + this.random() * 0.2, z + this.spread(0.6), this.spread(0.5), 0.25 + this.random() * 0.35, this.spread(0.5), 0.7 + this.random() * 0.8, size * (0.7 + this.random() * 0.6), alpha * (0.6 + this.random() * 0.4), 0);
+      g.water = true; this.dust.push(g);
+    }
   }
 
   /** 落地時被擠出、貼著地面往四周翻滾的塵 */
@@ -63,9 +73,10 @@ export class Particles {
     }
   }
 
-  /** 依事件產生;amount 為塵土量倍率 */
-  react(events: readonly Happening[], amount: number) {
+  /** 依事件產生;dust 為塵土量倍率,wetAt 為該處地面的濕度(濕土不揚塵) */
+  react(events: readonly Happening[], dust: number, wetAt: (x: number, z: number) => number = () => 0) {
     for (const { kind, x, y, z, volume: v, mix } of events) {
+      const amount = dust * laid(wetAt(x, z));
       if (kind === 'cut') { this.puff(x, y, z, v * 18 * amount, 1, 0.36, 0.3, mix); this.crumble(x, y, z, v * 70, 0.9, mix, 0.12); }
       else if (kind === 'land') { this.billow(x, y, z, v * 11 * amount, 1.8, 0.72, 2.3, mix); this.puff(x, y, z, v * 5 * amount, 1.3, 0.55, 0.9, mix); this.crumble(x, y, z, v * 110, 1.6, mix, 0.1); }
       else if (kind === 'press') { this.puff(x, y, z, v * 26 * amount, 1.2, 0.3, 0.35, mix); this.crumble(x, y, z, v * 14, 0.5, mix, 0); }
@@ -75,11 +86,11 @@ export class Particles {
   }
 
   /** 風起時在 (x,z) 周圍的上風處揚起薄塵;gust 為這陣風的強度 */
-  drift(x: number, z: number, wind: { x: number; z: number; gust: number }, amount: number, dt: number) {
+  drift(x: number, z: number, wind: { x: number; z: number; gust: number }, amount: number, dt: number, wetAt: (x: number, z: number) => number = () => 0) {
     const s = Math.hypot(wind.x, wind.z) || 1;
     for (let k = this.count(4 * wind.gust * Math.min(1, amount) * dt); k > 0 && this.haze.length < this.maxHaze; k--) {
       const up = -6 + this.random() * 34, side = this.spread(32), px = x - (wind.x / s) * up - (wind.z / s) * side, pz = z - (wind.z / s) * up + (wind.x / s) * side, size = 3.5 + this.random() * 3.5;
-      this.haze.push(this.cloud(px, this.heightAt(px, pz) + size * 0.16, pz, wind.x, 0.05, wind.z, 5 + this.random() * 4, size, Math.min(2, amount) * (0.18 + this.random() * 0.14), 0.2));
+      this.haze.push(this.cloud(px, this.heightAt(px, pz) + size * 0.16, pz, wind.x, 0.05, wind.z, 5 + this.random() * 4, size, Math.min(2, amount) * laid(wetAt(px, pz)) * (0.18 + this.random() * 0.14), 0.2));
     }
   }
 

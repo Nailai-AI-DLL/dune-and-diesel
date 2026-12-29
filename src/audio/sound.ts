@@ -4,8 +4,8 @@ import { mix } from './mix';
 
 /** 聲源相對鏡頭:左右 -1 到 1,音量隨距離遞減 */
 export interface Place { pan: number; near: number }
-const ENGINES = ['digger', 'truck', 'dozer', 'loader', 'roller', 'grader'] as const;
-/** 六台機具的引擎、目前駕駛的機具(液壓、履帶、輪胎),以及切土、落地、滑落的地點 */
+const ENGINES = ['digger', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker'] as const;
+/** 七台機具的引擎、目前駕駛的機具(液壓、履帶、輪胎),以及切土、落地、滑落的地點 */
 export type Places = Record<(typeof ENGINES)[number] | 'active' | 'cut' | 'land' | 'slide', Place>;
 
 function noise(ctx: BaseAudioContext, brown: boolean) {
@@ -30,7 +30,7 @@ export class SoundGraph {
   private sides: Record<keyof Places, { gain: GainNode; pan: StereoPannerNode }>;
   private engines: Record<(typeof ENGINES)[number], { set(pitch: number, level: number, bright: number): void }>;
   private drum: { tone: OscillatorNode; level: GainNode }; private whine: OscillatorNode; private oil: BiquadFilterNode;
-  private gains: Record<'hydraulics' | 'dig' | 'grit' | 'land' | 'bed' | 'slide' | 'press' | 'tracks' | 'wheels', GainNode>;
+  private gains: Record<'hydraulics' | 'dig' | 'grit' | 'land' | 'bed' | 'slide' | 'press' | 'spray' | 'tracks' | 'wheels', GainNode>;
   private phase = 0;
 
   constructor(private ctx: BaseAudioContext) {
@@ -55,7 +55,7 @@ export class SoundGraph {
       gain.connect(pan).connect(this.muffle);
       return { gain, pan };
     };
-    this.sides = { digger: side(), truck: side(), dozer: side(), loader: side(), roller: side(), grader: side(), active: side(), cut: side(), land: side(), slide: side() };
+    this.sides = { digger: side(), truck: side(), dozer: side(), loader: side(), roller: side(), grader: side(), tanker: side(), active: side(), cut: side(), land: side(), slide: side() };
     this.engines = Object.fromEntries(ENGINES.map((k) => [k, this.engine(brown, this.sides[k].gain)])) as typeof this.engines;
 
     const voice = (buffer: AudioBuffer, out: AudioNode, ...filters: BiquadFilterNode[]) => {
@@ -76,6 +76,7 @@ export class SoundGraph {
       bed: voice(white, t, this.filter('bandpass', 210, 2.5)),
       slide: voice(white, this.sides.slide.gain, this.filter('bandpass', 620, 0.5), this.filter('lowpass', 1500)),
       press: voice(white, this.sides.roller.gain, this.filter('bandpass', 620, 0.5), this.filter('lowpass', 1500)),
+      spray: voice(white, this.sides.tanker.gain, this.filter('highpass', 900), this.filter('lowpass', 5200)),
       tracks: voice(white, own, this.filter('bandpass', 850, 3)),
       wheels: voice(brown, own, this.filter('lowpass', 420)),
     };
@@ -147,6 +148,7 @@ export class SoundGraph {
     this.to(g.bed.gain, m.bed * grain() * 1.4, 0.02);
     this.to(g.slide.gain, m.slide * grain(), 0.05);
     this.to(g.press.gain, m.press * grain(), 0.05);
+    this.to(g.spray.gain, m.spray * (0.9 + Math.random() * 0.2), 0.08);
     // 履帶板逐片著地的節奏
     this.phase += (Math.max(f.tracks, f.dozerSpeed) / 0.2) * dt * Math.PI * 2;
     this.to(g.tracks.gain, m.tracks * (0.25 + 0.75 * Math.max(0, Math.sin(this.phase)) ** 3), 0.012);
