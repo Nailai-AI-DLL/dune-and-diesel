@@ -4,7 +4,7 @@ import type { Terrain } from '../sim/terrain';
 
 export interface CameraInput { dx: number; dy: number; wheel: number; padYaw: number; padZoom: number }
 /** 鏡頭跟隨的機具:位置、視線方向,以及注視點往前與往上的距離 */
-export interface CameraTarget { x: number; y: number; z: number; facing: number; ahead: number; up: number }
+export interface CameraTarget { x: number; y: number; z: number; facing: number; ahead: number; up: number; /** 手臂特別長的機具把鏡頭拉遠的倍率 */ wide?: number }
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** 第三人稱環繞與駕駛艙鏡頭。yaw 為相對車身朝向的視線方向。 */
@@ -60,9 +60,9 @@ export class CameraRig {
       if (this.jumped) this.lag.copy(this.focus).sub(goal);
       this.lag.multiplyScalar(Math.exp(-p.switchSpeed * dt));
       const { x: tx, y: ty, z: tz } = this.focus.copy(goal).add(this.lag);
-      const flat = Math.cos(this.pitch) * this.distance;
+      const far = this.distance * (s.wide ?? 1), flat = Math.cos(this.pitch) * far;
       const x = tx - Math.sin(view) * flat, z = tz - Math.cos(view) * flat;
-      const base = Math.max(ty + Math.sin(this.pitch) * this.distance, this.terrain.heightAt(x, z) + 0.4);
+      const base = Math.max(ty + Math.sin(this.pitch) * far, this.terrain.heightAt(x, z) + 0.4);
       // 視線被山丘擋住時把鏡頭抬高越過去
       let need = 0;
       for (let t = 0.35; t < 1; t += 0.1) {

@@ -1,8 +1,10 @@
 import type { Params } from '../config/params';
 import { createBreaker, groundDepth, stepBreaker, type BreakerState } from './breaker';
+import { shapeOf, Yard, type Cargo } from './cargo';
 import { bodyToWorld, support } from './chassis';
-import { fleetContacts, VEHICLES, type Fleet, type VehicleName } from './collide';
-import { idleBreakerCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand, type BreakerCommand, type DozerCommand, type ExcavatorCommand, type GraderCommand, type LoaderCommand, type RollerCommand, type TankerCommand, type TruckCommand } from './command';
+import { bodies, fleetContacts, VEHICLES, type Fleet, type VehicleName } from './collide';
+import { idleBreakerCommand, idleCraneCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand, type BreakerCommand, type CraneCommand, type DozerCommand, type ExcavatorCommand, type GraderCommand, type LoaderCommand, type RollerCommand, type TankerCommand, type TruckCommand } from './command';
+import { createCrane, plumb, stepCrane, type CraneState, type HookEvent } from './crane';
 import { bladeEdge, createDozer, stepDozer, WALL, type DozerState } from './dozer';
 import { bucketLip, bucketOpening, createExcavator, eachContact, stepExcavator, type ExcavatorState, type Lip } from './excavator';
 import { createGrader, moldboardEdge, stepGrader, type GraderState } from './grader';
@@ -19,14 +21,14 @@ export type { VehicleName } from './collide';
 /** 空中的一小團土。 */
 export interface Clod { id: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; volume: number; mix: number }
 
-/** 這一步發生的事,供聲音與特效使用,不影響模擬。cut 切土、land 落地、bed 落進車斗、slide 坡面滑落、press 鬆土被壓實、hit 破碎錘敲一下、smash 敲碎一處 */
-export interface Happening { kind: 'cut' | 'land' | 'bed' | 'slide' | 'press' | 'hit' | 'smash'; x: number; y: number; z: number; volume: number; /** 土質,見 land.ts */ mix: number }
+/** 這一步發生的事,供聲音與特效使用,不影響模擬。cut 切土、land 落地、bed 落進車斗、slide 坡面滑落、press 鬆土被壓實、hit 破碎錘敲一下、smash 敲碎一處、clank 吊物碰到地面或掛上(volume 為力道 0–1) */
+export interface Happening { kind: 'cut' | 'land' | 'bed' | 'slide' | 'press' | 'hit' | 'smash' | 'clank'; x: number; y: number; z: number; volume: number; /** 土質,見 land.ts */ mix: number }
 
 /** 遊戲發佈後才加入的機具,舊存檔裡可能沒有 */
-const LATER = ['roller', 'grader', 'tanker', 'breaker'] as const satisfies readonly VehicleName[];
+const LATER = ['roller', 'grader', 'tanker', 'breaker', 'crane'] as const satisfies readonly VehicleName[];
 
 /** 地形以外的工地狀態;地形分塊另存 */
-export interface SiteState { map: MapSample; fleet: Fleet; clods: Clod[]; gone: number; dug: number; /** 地面乾燥的刻度;灑水車出現前的存檔沒有 */ dried?: number }
+export interface SiteState { map: MapSample; fleet: Fleet; clods: Clod[]; gone: number; dug: number; /** 地面乾燥的刻度;灑水車出現前的存檔沒有 */ dried?: number; /** 吊物;吊車出現前的存檔沒有 */ cargo?: Cargo[] }
 /** 欄位與型別都要和 like 相同,數字必須是有限值 */
 function sameShape(v: unknown, like: object): boolean {
   if (!v || typeof v !== 'object') return false;
@@ -54,7 +56,7 @@ function load(s: { load: number; mix: number }, volume: number, mix: number): vo
   s.load += volume;
 }
 
-/** 整個工地:地形、八台機具、空中的土、已離場的土。土量在這幾處之間搬移,總和不變。 */
+/** 整個工地:地形、九台機具、空中的土、已離場的土。土量在這幾處之間搬移,總和不變。 */
 export class Site {
   readonly terrain: DeformableTerrain;
   readonly excavator: ExcavatorState;
@@ -65,6 +67,9 @@ export class Site {
   readonly grader: GraderState;
   readonly tanker: TankerState;
   readonly breaker: BreakerState;
+  readonly crane: CraneState;
+  /** 水管與鋼梁 */ readonly yard: Yard;
+  /** 最近一次掛鉤或放開的結果,由畫面取用 */ hooked: HookEvent | null = null;
   /** 場外卸土區中心與半邊長 */ readonly zone: { x: number; z: number; half: number };
   /** 在卸土區離場的土量 */ gone = 0;
   clods: Clod[] = [];
@@ -85,15 +90,17 @@ export class Site {
     this.grader = createGrader(p.grader);
     this.tanker = createTanker(p.tanker);
     this.breaker = createBreaker(p.breaker);
+    this.crane = createCrane(p.crane);
     const half = p.zone.size / 2, away = p.world.size / 2 - p.zone.inset - half;
     this.zone = { x: -away, z: away, half };
     this.terrain = new DeformableTerrain(p.world.size, cell, p.soil, land?.(p.world.size, this.zone));
+    this.yard = new Yard(p, this.terrain, (c, power) => this.note('clank', c.x, c.y, c.z, power, 0));
   }
 
   /** 地形以外的完整複本 */
   save(): SiteState {
-    const { excavator, truck, dozer, loader, roller, grader, tanker, breaker } = this;
-    return { map: this.terrain.sample(), fleet: structuredClone({ excavator, truck, dozer, loader, roller, grader, tanker, breaker }), clods: this.clods.map((c) => ({ ...c })), gone: this.gone, dug: this.dug, dried: this.terrain.dried };
+    const { excavator, truck, dozer, loader, roller, grader, tanker, breaker, crane } = this;
+    return { map: this.terrain.sample(), fleet: structuredClone({ excavator, truck, dozer, loader, roller, grader, tanker, breaker, crane }), clods: this.clods.map((c) => ({ ...c })), gone: this.gone, dug: this.dug, dried: this.terrain.dried, cargo: this.yard.items.map((c) => ({ ...c })) };
   }
   /** 接續存檔。內容不符或損壞時不做任何改變並回傳 false。只能用在剛建立的工地。 */
   load(state: unknown, tiles: readonly unknown[]): boolean {
@@ -104,6 +111,10 @@ export class Site {
     const known = VEHICLES.filter((v) => !(LATER as readonly VehicleName[]).includes(v) || (s.fleet && v in s.fleet));
     if (!known.every((v) => sameShape(s.fleet?.[v], this[v]) && inside(s.fleet[v]))) return false;
     if (!Array.isArray(s.clods) || !s.clods.every((c) => sameShape(c, like))) return false;
+    // 吊物:件數與種類要和地圖上的相同
+    const { items } = this.yard, held = s.fleet.crane?.held ?? -1;
+    if (s.cargo !== undefined && !(Array.isArray(s.cargo) && s.cargo.length === items.length && s.cargo.every((c, i) => sameShape(c, items[i]) && c.kind === items[i].kind && inside(c)))) return false;
+    if (!Number.isInteger(held) || held < -1 || held >= (s.cargo?.length ?? 0)) return false;
     this.terrain.load(ground, s.dried);
     for (const v of known) {
       const { vel, ...rest } = structuredClone(s.fleet[v]);
@@ -116,6 +127,7 @@ export class Site {
     Object.assign(this.roller, { shaking: false, buzz: 0 });
     Object.assign(this.tanker, { spraying: false, flow: 0, soak: 0 });
     Object.assign(this.breaker, { power: 0, crack: 0, touching: false });
+    if (s.cargo) this.yard.load(s.cargo); else this.yard.reset();
     for (const v of LATER) if (!known.includes(v)) this.arrive(v);
     return true;
   }
@@ -129,7 +141,7 @@ export class Site {
 
   private touching = (name: VehicleName) => () => fleetContacts(name, this, this.p);
 
-  step(cmd: ExcavatorCommand, dt: number, truckCmd: TruckCommand = idleTruckCommand(), dozerCmd: DozerCommand = idleDozerCommand(), loaderCmd: LoaderCommand = idleLoaderCommand(), rollerCmd: RollerCommand = idleRollerCommand(), graderCmd: GraderCommand = idleGraderCommand(), tankerCmd: TankerCommand = idleTankerCommand(), breakerCmd: BreakerCommand = idleBreakerCommand()): void {
+  step(cmd: ExcavatorCommand, dt: number, truckCmd: TruckCommand = idleTruckCommand(), dozerCmd: DozerCommand = idleDozerCommand(), loaderCmd: LoaderCommand = idleLoaderCommand(), rollerCmd: RollerCommand = idleRollerCommand(), graderCmd: GraderCommand = idleGraderCommand(), tankerCmd: TankerCommand = idleTankerCommand(), breakerCmd: BreakerCommand = idleBreakerCommand(), craneCmd: CraneCommand = idleCraneCommand()): void {
     this.engaged = false;
     this.stirred = 0;
     stepExcavator(this.excavator, cmd, this.p, this.terrain, dt, (a, b, cutting) => this.sweep(a, b, cutting), this.touching('excavator'));
@@ -145,6 +157,7 @@ export class Site {
     this.terrain.dried += dt / (this.p.tanker.spray.dry * 60);
     stepTanker(this.tanker, tankerCmd, this.p, this.terrain, dt, this.touching('tanker'));
     this.pound(breakerCmd, dt);
+    this.lift(craneCmd, dt);
     this.crush();
     this.updateResistance(dt);
     this.pour(dt);
@@ -363,6 +376,19 @@ export class Site {
     });
   }
 
+  /** 吊車與吊物。吊物不影響土,也擋不住機具 */
+  private lift(cmd: CraneCommand, dt: number): void {
+    const s = this.crane, near = bodies(this, this.p);
+    stepCrane(s, cmd, this.p, this.terrain, dt, this.touching('crane'), this.yard, near, (what) => {
+      this.hooked = what;
+      if (what === 'grab') { const c = this.yard.items[s.held]; this.note('clank', c.x, c.y + shapeOf(c, this.p).radius, c.z, 0.25, 0); }
+    });
+    const c = this.yard.items[s.held], at = c && { x: c.x, z: c.z };
+    this.yard.step(dt, bodies(this, this.p), s.held);
+    // 吊著的物件被別的機具推開時,吊鉤跟著移動
+    if (c) { s.hookX += c.x - at.x; s.hookZ += c.z - at.z; }
+  }
+
   /** 裝載機倒土:斗口越朝下,留得住的土越少。 */
   private tip(dt: number): void {
     const s = this.loader, cfg = this.p.loader, { capacity, spillStart, spillEnd, pourMax, pourTime } = cfg.bucket, tilt = s.tilt + s.pitch;
@@ -490,6 +516,7 @@ export class Site {
       dozer: { halfLength: p.dozer.blade.reach + 0.3, halfWidth: p.dozer.blade.width / 2, edgeMargin: p.dozer.edgeMargin, maxSlope: p.dozer.maxSlope },
       loader: { halfLength: 2.8, halfWidth: p.loader.bucket.width / 2, edgeMargin: p.loader.edgeMargin, maxSlope: p.loader.maxSlope },
       grader: { halfLength: 3.2, halfWidth: p.grader.blade.width / 2, edgeMargin: p.grader.edgeMargin, maxSlope: p.grader.maxSlope },
+      crane: { halfLength: p.crane.front, halfWidth: p.crane.halfWidth, edgeMargin: p.crane.edgeMargin, maxSlope: p.crane.maxSlope },
       tanker: { halfLength: p.tanker.front, halfWidth: p.tanker.halfWidth, edgeMargin: p.tanker.edgeMargin, maxSlope: p.tanker.maxSlope },
       roller: { halfLength: 2.5, halfWidth: p.roller.drum.width / 2 + 0.1, edgeMargin: p.roller.edgeMargin, maxSlope: p.roller.maxSlope },
     }[name];
@@ -500,6 +527,7 @@ export class Site {
     else if (name === 'tanker') Object.assign(this.tanker, { steer: 0, spraying: false, flow: 0, soak: 0 });
     else if (name === 'grader') Object.assign(this.grader, { steer: 0, lift: p.grader.blade.initial, grade: 0, bank: 0, float: 0, trim: 0, heap: 0, ease: 1 });
     else if (name === 'breaker') Object.assign(this.breaker, p.breaker.initial, { swing: 0, power: 0, crack: 0, touching: false });
+    else if (name === 'crane') Object.assign(this.crane, p.crane.initial, { swing: 0, steer: 0, held: -1, slack: false });
     else Object.assign(this.excavator, p.recover.arm, { swing: 0, ease: 1 });
     const place = (x: number, z: number) => {
       const fit = support(x, z, s.heading, f.halfLength, f.halfWidth, terrain);
@@ -508,6 +536,8 @@ export class Site {
     const spot = findFlatSpot(terrain, p, s.x, s.z, s.heading, f, (x, z) => {
       place(x, z);
       if (!fleetContacts(name, this, p).every((v) => v < -0.5)) return false;
+      // 也不壓在水管或鋼梁上;原地是否為平地則照舊判斷,才會維持至少移開的距離
+      if ((x !== before.x || z !== before.z) && this.yard.within(s, s.heading, f.halfLength + 0.5, f.halfWidth + 0.5)) return false;
       // 手臂轉向前方後,鏟斗不能插在坑壁裡
       let free = true;
       if (name === 'excavator') eachContact(this.excavator, p.excavator, (cx, cy, cz) => { free &&= cy > terrain.heightAt(cx, cz) + 0.2; });
@@ -517,6 +547,7 @@ export class Site {
     });
     if (!spot) { Object.assign(s, before); return false; }
     place(spot.x, spot.z);
+    if (name === 'crane') plumb(this.crane, p.crane);
     for (const k of Object.keys(s.vel)) (s.vel as Record<string, number>)[k] = 0;
     return true;
   }

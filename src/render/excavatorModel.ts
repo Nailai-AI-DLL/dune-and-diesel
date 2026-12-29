@@ -7,6 +7,37 @@ import { SoilLoad } from './soilLoad';
 import { block, Hoses, inset, Kit, pipe, rod, slab, soften, tray } from './machineParts';
 import { setBeam, type P2 } from './parts';
 
+/** 迴轉機具的駕駛艙外殼:骨架、門窗、座椅與操縱桿。原點為艙底中央 */
+export function armCabin(g: THREE.Object3D, s: Skin) {
+  const k = new Kit(), w = 0.44;
+  const outline = soften([[-0.72, 0], [-0.72, 1.62], [0.56, 1.62], [0.73, 0.75], [0.73, 0]], 0.1);
+  const window1 = soften([[-0.05, 0.62], [-0.05, 1.5], [0.48, 1.5], [0.63, 0.74], [0.6, 0.62]], 0.07).reverse();
+  const window2 = soften([[-0.62, 0.62], [-0.62, 1.5], [-0.14, 1.5], [-0.14, 0.62]], 0.07).reverse();
+  for (const x of [-w, w]) k.add(s.trim, slab(outline, 0.05, 0.012, [window1, window2]), x);
+  // 門板、門把、鉸鏈、扶手只在左側
+  k.add(s.cab, slab(soften([[-0.1, 0.06], [-0.1, 0.55], [0.68, 0.55], [0.69, 0.06]], 0.06), 0.03, 0.01), w + 0.025).add(s.cab, slab(soften([[-0.69, 0.06], [-0.69, 0.55], [-0.15, 0.55], [-0.15, 0.06]], 0.06), 0.03, 0.01), w + 0.025);
+  k.add(s.cab, slab(soften([[-0.69, 0.06], [-0.69, 0.55], [0.68, 0.55], [0.69, 0.06]], 0.06), 0.03, 0.01), -w - 0.02);
+  k.add(s.trim, block(0.03, 0.04, 0.13, 0.01), w + 0.05, 0.48, 0.05).add(s.dark, pipe([[w + 0.03, 0.62, -0.1], [w + 0.08, 0.66, -0.1], [w + 0.08, 1.35, -0.1], [w + 0.03, 1.4, -0.1]], 0.014, false));
+  // 前後框、上蓋、底板
+  k.add(s.cab, block(0.84, 0.3, 0.05, 0.02), 0, 0.2, 0.72).add(s.trim, block(0.84, 0.05, 0.05, 0.015), 0, 0.38, 0.715).add(s.trim, block(0.84, 0.07, 0.06, 0.015), 0, 1.57, 0.55);
+  k.add(s.cab, block(0.84, 0.6, 0.05, 0.02), 0, 0.3, -0.69).add(s.trim, block(0.84, 0.07, 0.05, 0.015), 0, 1.57, -0.69);
+  k.add(s.cab, block(0.96, 0.09, 1.42, 0.04), 0, 1.655, -0.05).add(s.trim, block(0.6, 0.02, 0.6, 0.008), 0, 1.705, -0.05).add(s.frame, block(0.86, 0.06, 1.4, 0.02), 0, 0.03, 0);
+  for (const x of [-0.3, 0.3]) k.add(s.trim, block(0.15, 0.1, 0.09, 0.02), x, 1.72, 0.6).add(s.lamp, block(0.12, 0.07, 0.03, 0.012), x, 1.72, 0.64);
+  k.add(s.trim, rod(0.055, 0.03, 'y', 16), 0.3, 1.72, -0.55).add(s.amber, rod(0.045, 0.1, 'y', 16), 0.3, 1.78, -0.55);
+  // 雨刷、後視鏡
+  k.add(s.trim, pipe([[0.12, 0.44, 0.745], [-0.05, 0.85, 0.72], [-0.1, 1.2, 0.665]], 0.009));
+  k.add(s.trim, pipe([[w, 1.45, 0.6], [w + 0.16, 1.5, 0.72], [w + 0.18, 1.3, 0.74]], 0.012)).add(s.trim, block(0.15, 0.26, 0.04, 0.015), w + 0.18, 1.2, 0.74, { y: -12 }).add(s.chrome, block(0.12, 0.22, 0.006, 0.002), w + 0.183, 1.2, 0.718, { y: 168 });
+  // 座椅、扶手箱、操縱桿、螢幕
+  k.add(s.rubber, block(0.44, 0.14, 0.44, 0.05), 0, 0.5, -0.12).add(s.rubber, block(0.42, 0.62, 0.13, 0.05), 0, 0.85, -0.36, { x: -8 }).add(s.rubber, block(0.26, 0.17, 0.1, 0.04), 0, 1.24, -0.42).add(s.trim, block(0.3, 0.36, 0.34, 0.03), 0, 0.24, -0.12);
+  for (const x of [-0.31, 0.31]) k.add(s.trim, block(0.13, 0.2, 0.55, 0.03), x, 0.55, -0.02).add(s.trim, rod(0.014, 0.18, 'y', 8), x, 0.73, 0.18).add(s.rubber, block(0.045, 0.11, 0.05, 0.018), x, 0.85, 0.18);
+  k.add(s.trim, block(0.05, 0.17, 0.24, 0.015), -0.36, 1.0, 0.42, { y: 30 });
+  for (const x of [-0.1, 0.1]) k.add(s.trim, rod(0.014, 0.42, 'y', 8), x, 0.28, 0.44, { x: 12 });
+  const pane = (outline: P2[]) => slab(outline, 0.012, 0.002);
+  k.add(s.glass, pane([[-0.66, 0.58], [-0.66, 1.54], [0.52, 1.54], [0.67, 0.7], [0.66, 0.58]]), w).add(s.glass, pane([[-0.66, 0.58], [-0.66, 1.54], [0.52, 1.54], [0.67, 0.7], [0.66, 0.58]]), -w);
+  k.add(s.glass, slab([[0.7, 0.4], [0.7, 0.75], [0.545, 1.55], [0.555, 1.55], [0.712, 0.75], [0.712, 0.4]], 0.82, 0.002)).add(s.glass, block(0.82, 0.95, 0.012, 0.002), 0, 1.07, -0.69);
+  k.into(g);
+}
+
 /** 挖土機。前端可換成別的工具(見 BreakerModel),底盤、上車身與手臂相同。 */
 export class ExcavatorModel {
   readonly root = new THREE.Group();
@@ -28,7 +59,7 @@ export class ExcavatorModel {
   constructor(protected cfg: Params['excavator'], private dig: Params['dig'], gauge?: Gauge) {
     const s = surfaces({ body: [1.75, 1.2], cab: [0.42, -0.25] });
     this.tracks = new Crawler({ x: cfg.trackGauge / 2, half: 1.65, radius: 0.42, width: 0.6, shoes: 44, grousers: 3 }, s);
-    this.chassis(s); this.house(s); this.cab(s); this.arms(s);
+    this.chassis(s); this.house(s); this.cabShell.position.set(0.85, 1.35, 0.45); armCabin(this.cabShell, s); this.arms(s);
     this.front(s);
 
     this.cyl = { boom: [new Ram(1.7, 0.12, s), new Ram(1.7, 0.12, s)], stick: new Ram(1.9, 0.12, s), bucket: new Ram(1.45, 0.1, s) };
@@ -117,38 +148,6 @@ export class ExcavatorModel {
     k.add(s.pin, rod(0.085, 0.68, 'x'), 0, this.cfg.boomPivot.y, this.cfg.boomPivot.r).add(s.dark, rod(0.13, 0.62, 'x'), 0, this.cfg.boomPivot.y, this.cfg.boomPivot.r);
     k.add(s.pin, rod(0.06, 0.98, 'x'), 0, 1.45, 0.75);
     k.into(this.upper);
-  }
-
-  /** 駕駛艙:骨架、門窗、座椅與操縱桿 */
-  private cab(s: Skin) {
-    const g = this.cabShell, k = new Kit(), w = 0.44;
-    g.position.set(0.85, 1.35, 0.45);
-    const outline = soften([[-0.72, 0], [-0.72, 1.62], [0.56, 1.62], [0.73, 0.75], [0.73, 0]], 0.1);
-    const window1 = soften([[-0.05, 0.62], [-0.05, 1.5], [0.48, 1.5], [0.63, 0.74], [0.6, 0.62]], 0.07).reverse();
-    const window2 = soften([[-0.62, 0.62], [-0.62, 1.5], [-0.14, 1.5], [-0.14, 0.62]], 0.07).reverse();
-    for (const x of [-w, w]) k.add(s.trim, slab(outline, 0.05, 0.012, [window1, window2]), x);
-    // 門板、門把、鉸鏈、扶手只在左側
-    k.add(s.cab, slab(soften([[-0.1, 0.06], [-0.1, 0.55], [0.68, 0.55], [0.69, 0.06]], 0.06), 0.03, 0.01), w + 0.025).add(s.cab, slab(soften([[-0.69, 0.06], [-0.69, 0.55], [-0.15, 0.55], [-0.15, 0.06]], 0.06), 0.03, 0.01), w + 0.025);
-    k.add(s.cab, slab(soften([[-0.69, 0.06], [-0.69, 0.55], [0.68, 0.55], [0.69, 0.06]], 0.06), 0.03, 0.01), -w - 0.02);
-    k.add(s.trim, block(0.03, 0.04, 0.13, 0.01), w + 0.05, 0.48, 0.05).add(s.dark, pipe([[w + 0.03, 0.62, -0.1], [w + 0.08, 0.66, -0.1], [w + 0.08, 1.35, -0.1], [w + 0.03, 1.4, -0.1]], 0.014, false));
-    // 前後框、上蓋、底板
-    k.add(s.cab, block(0.84, 0.3, 0.05, 0.02), 0, 0.2, 0.72).add(s.trim, block(0.84, 0.05, 0.05, 0.015), 0, 0.38, 0.715).add(s.trim, block(0.84, 0.07, 0.06, 0.015), 0, 1.57, 0.55);
-    k.add(s.cab, block(0.84, 0.6, 0.05, 0.02), 0, 0.3, -0.69).add(s.trim, block(0.84, 0.07, 0.05, 0.015), 0, 1.57, -0.69);
-    k.add(s.cab, block(0.96, 0.09, 1.42, 0.04), 0, 1.655, -0.05).add(s.trim, block(0.6, 0.02, 0.6, 0.008), 0, 1.705, -0.05).add(s.frame, block(0.86, 0.06, 1.4, 0.02), 0, 0.03, 0);
-    for (const x of [-0.3, 0.3]) k.add(s.trim, block(0.15, 0.1, 0.09, 0.02), x, 1.72, 0.6).add(s.lamp, block(0.12, 0.07, 0.03, 0.012), x, 1.72, 0.64);
-    k.add(s.trim, rod(0.055, 0.03, 'y', 16), 0.3, 1.72, -0.55).add(s.amber, rod(0.045, 0.1, 'y', 16), 0.3, 1.78, -0.55);
-    // 雨刷、後視鏡
-    k.add(s.trim, pipe([[0.12, 0.44, 0.745], [-0.05, 0.85, 0.72], [-0.1, 1.2, 0.665]], 0.009));
-    k.add(s.trim, pipe([[w, 1.45, 0.6], [w + 0.16, 1.5, 0.72], [w + 0.18, 1.3, 0.74]], 0.012)).add(s.trim, block(0.15, 0.26, 0.04, 0.015), w + 0.18, 1.2, 0.74, { y: -12 }).add(s.chrome, block(0.12, 0.22, 0.006, 0.002), w + 0.183, 1.2, 0.718, { y: 168 });
-    // 座椅、扶手箱、操縱桿、螢幕
-    k.add(s.rubber, block(0.44, 0.14, 0.44, 0.05), 0, 0.5, -0.12).add(s.rubber, block(0.42, 0.62, 0.13, 0.05), 0, 0.85, -0.36, { x: -8 }).add(s.rubber, block(0.26, 0.17, 0.1, 0.04), 0, 1.24, -0.42).add(s.trim, block(0.3, 0.36, 0.34, 0.03), 0, 0.24, -0.12);
-    for (const x of [-0.31, 0.31]) k.add(s.trim, block(0.13, 0.2, 0.55, 0.03), x, 0.55, -0.02).add(s.trim, rod(0.014, 0.18, 'y', 8), x, 0.73, 0.18).add(s.rubber, block(0.045, 0.11, 0.05, 0.018), x, 0.85, 0.18);
-    k.add(s.trim, block(0.05, 0.17, 0.24, 0.015), -0.36, 1.0, 0.42, { y: 30 });
-    for (const x of [-0.1, 0.1]) k.add(s.trim, rod(0.014, 0.42, 'y', 8), x, 0.28, 0.44, { x: 12 });
-    const pane = (outline: P2[]) => slab(outline, 0.012, 0.002);
-    k.add(s.glass, pane([[-0.66, 0.58], [-0.66, 1.54], [0.52, 1.54], [0.67, 0.7], [0.66, 0.58]]), w).add(s.glass, pane([[-0.66, 0.58], [-0.66, 1.54], [0.52, 1.54], [0.67, 0.7], [0.66, 0.58]]), -w);
-    k.add(s.glass, slab([[0.7, 0.4], [0.7, 0.75], [0.545, 1.55], [0.555, 1.55], [0.712, 0.75], [0.712, 0.4]], 0.82, 0.002)).add(s.glass, block(0.82, 0.95, 0.012, 0.002), 0, 1.07, -0.69);
-    k.into(g);
   }
 
   private arms(s: Skin) {

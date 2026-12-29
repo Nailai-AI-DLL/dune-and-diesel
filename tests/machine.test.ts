@@ -13,6 +13,10 @@ import { bladeEdge, createDozer } from '../src/sim/dozer';
 import { armPose, bucketLip, createExcavator } from '../src/sim/excavator';
 import { createLoader, loaderLip } from '../src/sim/loader';
 import { BreakerModel } from '../src/render/breakerModel';
+import { Site } from '../src/sim/site';
+import { CargoMesh } from '../src/render/cargoMesh';
+import { CraneModel } from '../src/render/craneModel';
+import { boomTip, createCrane, plumb } from '../src/sim/crane';
 import { TankerModel } from '../src/render/tankerModel';
 import { chiselTip, createBreaker } from '../src/sim/breaker';
 import { createTanker } from '../src/sim/tanker';
@@ -105,6 +109,30 @@ describe('破碎錘外觀', () => {
     let tris = 0; const list = meshes(model.root); for (const m of list) tris += ((m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3) * (m instanceof THREE.InstancedMesh ? m.count : 1);
     expect(list.length).toBeLessThan(80); expect(tris).toBeLessThan(145000);
     for (const b of [limits.bucket.min, 0, limits.bucket.max]) for (const k of [limits.stick.min, limits.stick.max]) { Object.assign(s, { bucket: b, stick: k }); model.update(s); for (const m of meshes(model.root)) if (m instanceof THREE.InstancedMesh) expect(Array.from(m.instanceMatrix.array).every(Number.isFinite)).toBe(true); }
+  });
+});
+
+describe('吊車與吊物外觀', () => {
+  const make = () => { const model = new CraneModel(params.crane, params.excavator, params.dig), s = { ...createCrane(params.crane), x: 0, z: 0, heading: 0 }; plumb(s, params.crane); model.interior.group.removeFromParent(); model.update(s); model.root.updateMatrixWorld(true); return { model, s }; };
+  it('輪胎著地、滑輪在模擬的臂端、鋼索接到吊鉤,任何姿勢都是', () => {
+    const { model, s } = make(), { limits } = params.crane;
+    for (const [boom, extend, swing] of [[limits.boom.min, limits.extend.min, 0], [0.9, 12, 1.2], [limits.boom.max, limits.extend.max, -2]]) {
+      Object.assign(s, { boom, extend, swing, rope: 5 }); plumb(s, params.crane); s.hookX += 0.6; model.update(s); model.root.updateMatrixWorld(true); const tip = boomTip(s, params.crane);
+      const head = new THREE.Vector3(0, 0, 7.6).applyMatrix4(model['sections'][2].matrixWorld); expect(head.distanceTo(new THREE.Vector3(tip.x, tip.y, tip.z))).toBeLessThan(0.02);
+      for (const r of model['ropes']) { const a = new THREE.Vector3().applyMatrix4(r.matrixWorld), b = new THREE.Vector3(0, 0, 1).applyMatrix4(r.matrixWorld); expect(a.distanceTo(head)).toBeLessThan(0.25); expect(b.distanceTo(new THREE.Vector3(s.hookX, s.hookY, s.hookZ))).toBeLessThan(0.85); }
+    }
+    const box = new THREE.Box3().setFromObject(model['body']); expect(box.min.y).toBeGreaterThan(-0.05); expect(box.min.y).toBeLessThan(0.03);
+  });
+  it('沒有懸空的零件;網格與三角形有上限', () => {
+    const { model } = make(), base = new ExcavatorModel(params.excavator, params.dig); base.interior.group.removeFromParent(); base.update({ ...createExcavator(params.excavator), x: 0, z: 0, heading: 0 });
+    // 駕駛艙外殼與挖土機共用,位置不同,只比大小
+    const size = (v: string) => v.split('大小')[1], known = loose(base.root, 99).map(size); expect(loose(model.root, 99).filter((v) => !known.includes(size(v)))).toEqual([]);
+    let tris = 0; const list = meshes(model.root); for (const m of list) tris += ((m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3) * (m instanceof THREE.InstancedMesh ? m.count : 1); expect(list.length).toBeLessThan(80); expect(tris).toBeLessThan(145000);
+  });
+  it('水管與鋼梁的大小和模擬一致;吊著時才有吊索', () => {
+    const s = new Site(params, 0.5), mesh = new CargoMesh(params, s.yard.items); mesh.update(s.yard.items, -1, { x: 0, y: 0, z: 0 }); expect(mesh['legs'].visible).toBe(false);
+    for (const [k, a] of [[0, params.cargo.pipe], [1, params.cargo.beam]] as const) { const g = mesh['kinds'][k].geometry; g.computeBoundingBox(); const b = g.boundingBox!; expect(b.max.z).toBeCloseTo(a.half, 3); expect(b.max.y).toBeCloseTo(a.radius + a.tall, 3); expect(b.max.x).toBeCloseTo(a.radius + a.flat, 3); }
+    mesh.update(s.yard.items, 5, { x: 0, y: 4, z: 0 }); expect(mesh['legs'].visible).toBe(true); expect(mesh['loops'].map((l) => l.visible)).toEqual([false, true]);
   });
 });
 

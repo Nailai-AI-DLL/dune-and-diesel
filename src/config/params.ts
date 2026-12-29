@@ -160,6 +160,29 @@ export const params = {
       /** 鋼釺最多偏離垂直多少還敲得動 */ lean: 60 * deg,
     },
   },
+  crane: {
+    /** 在大家的後方,不在任何機具的正前方 */ start: { x: 1.5, z: -17.5, heading: 0 },
+    rear: -3.5, front: 3.4, halfWidth: 1.3, wheelbase: 3.9, rearAxle: -1.95, halfLength: 2.5, halfTrack: 1.05, wheel: 0.68,
+    bodyHeight: 2.3, discs: [{ r: -2.1, w: 0, radius: 1.45 }, { r: 0, w: 0, radius: 1.45 }, { r: 2.1, w: 0, radius: 1.45 }],
+    /** 配重,跟著上車身轉 */ tail: { r: -2, radius: 1.35, base: 1.4, top: 2.7 },
+    /** 吊臂根部,相對於迴轉中心 */ boomPivot: { r: -1.1, y: 2.65 },
+    initial: { boom: 48 * deg, extend: 7.6, rope: 4.6 },
+    limits: { boom: { min: 12 * deg, max: 72 * deg }, extend: { min: 7.6, max: 17.5 }, rope: { min: 1.2, max: 34 } },
+    speed: { drive: 14 / 3.6, reverse: 8 / 3.6, /** 吊著東西時的行駛上限 */ carry: 7 / 3.6, swing: 26 * deg, boom: 13 * deg, extend: 1.7, rope: 1.8, spin: 35 * deg },
+    /** drive 相關同其他輪車;slow 為迴轉、起伏、伸縮的起停秒數,start、stop 為捲揚 */
+    ramp: { start: 0.35, stop: 0.25, slow: 0.8, brake: 1.3, coast: 2.2 },
+    hook: {
+      /** 晃動每秒消退的比例;越大停得越快 */ damp: 0.9, /** 吊索垂直長度 */ sling: 1.5,
+      /** 吊鉤離物件多近算掛得到:水平與垂直 */ grab: { flat: 1.4, up: 2.2 },
+    },
+    maxSteer: 34 * deg, steerRate: 45 * deg, steerFade: 7,
+    maxSlope: 20 * deg, maxRough: 0.45, settleRate: 7, edgeMargin: 5,
+  },
+  /** 可吊的物件。start 為 [x, z, 長軸方向],依序往上疊 */
+  cargo: {
+    pipe: { half: 2.5, radius: 0.45, flat: 0, tall: 0, grip: 0.3, start: [[2, -9.4, 90 * deg], [2, -8.48, 90 * deg], [2, -7.56, 90 * deg], [2, -8.94, 90 * deg], [2, -8.02, 90 * deg]] },
+    beam: { half: 3, radius: 0.04, flat: 0.16, tall: 0.16, grip: 0.8, start: [[-3.2, -17.8, 0], [-3.9, -17.8, 0], [-3.2, -17.8, 0], [-3.9, -17.8, 0]] },
+  },
   /** 場外卸土區:倒在此處的土會慢慢消失。inset 為離地圖邊緣的距離 */
   zone: { size: 20, inset: 10, /** 每秒沉降公尺 */ sinkRate: 0.08 },
   recover: {

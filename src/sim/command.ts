@@ -47,4 +47,12 @@ export const idleCommand = (): ExcavatorCommand =>
   ({ stick: 0, swing: 0, boom: 0, bucket: 0, drive: 0, turn: 0 });
 /** 破碎錘:底盤與手臂和挖土機相同 */
 export interface BreakerCommand extends ExcavatorCommand { /** 1 為敲擊 */ hit: number }
+/** 吊車 */
+export interface CraneCommand {
+  /** + 前進 */ drive: number; /** + 左轉 */ steer: number;
+  /** + 上車身左轉 */ swing: number; /** + 吊臂伸長 */ extend: number; /** + 吊臂抬起 */ boom: number; /** + 吊鉤上升 */ hoist: number;
+  /** + 吊物左轉 */ spin: number; /** 1 為掛上或放開,只送一步 */ hook: number;
+  brake?: boolean;
+}
+export const idleCraneCommand = (): CraneCommand => ({ drive: 0, steer: 0, swing: 0, extend: 0, boom: 0, hoist: 0, spin: 0, hook: 0 });
 export const idleBreakerCommand = (): BreakerCommand => ({ ...idleCommand(), hit: 0 });

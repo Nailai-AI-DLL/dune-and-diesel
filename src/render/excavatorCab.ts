@@ -24,9 +24,9 @@ export class ExcavatorCab {
   readonly sticks: { left: THREE.Group; right: THREE.Group }; readonly travel: { left: THREE.Group; right: THREE.Group };
   readonly boots: { left: THREE.Mesh; right: THREE.Mesh };
   readonly needles: THREE.Group[]; readonly panel: Instruments;
-  private joysticks: Joystick[]; private springs = [new Spring(), new Spring()];
+  protected joysticks: Joystick[]; private springs = [new Spring(), new Spring()];
   readonly lamps = { travel: lampSkin(0x4fb4ff), swing: lampSkin(0xffb02e), full: lampSkin(0xff5a2a) };
-  private time = 0;
+  protected time = 0;
 
   constructor(private cfg: Params['excavator'], private dig: Params['dig'], private gauge?: Gauge) {
     const s = skins(), k = new Kit();
@@ -66,7 +66,7 @@ export class ExcavatorCab {
     k.add(s.panel, block(span, 0.34, 0.045, 0.015), mid, 0.21, 0.71).add(s.frame, block(span, 0.045, 0.06, 0.015), mid, 0.385, 0.7).add(s.frame, block(span, 0.07, 0.07, 0.02), mid, 1.575, 0.535);
     k.add(s.panel, block(span, 0.56, 0.05, 0.015), mid, 0.3, -0.68).add(s.frame, block(span, 0.05, 0.07, 0.015), mid, 0.6, -0.67).add(s.frame, block(span, 0.07, 0.07, 0.02), mid, 1.575, -0.67);
     // 車頂內襯:中央天窗蓋、遮陽板、頂燈
-    k.add(s.lining, block(0.86, 0.05, 1.3, 0.02), 0.025, 1.635, -0.07).add(s.panel, block(0.5, 0.02, 0.5, 0.008), 0, 1.605, -0.05).add(s.grip, block(0.16, 0.025, 0.03, 0.01), 0, 1.587, 0.12);
+    this.roof(k, s);
     k.add(s.plastic, block(0.6, 0.1, 0.014, 0.006), 0, 1.545, 0.46, { x: 62 }).add(s.white, block(0.11, 0.018, 0.06, 0.008), 0.29, 1.6, 0.1);
     // 地墊與止滑條
     k.add(s.mat, block(0.8, 0.03, 1.36, 0.01), 0.02, 0.065, 0.01);
@@ -74,6 +74,11 @@ export class ExcavatorCab {
     // 雨刷與後視鏡在玻璃外
     k.add(s.grip, pipe([[0.05, 0.43, 0.735], [0.18, 0.75, 0.732], [0.25, 0.92, 0.695]], 0.007)).add(s.grip, block(0.012, 0.46, 0.01, 0.003), 0.285, 1.0, 0.68, { x: -10.5, z: -22 }).add(s.metal, rod(0.018, 0.04, 'z', 16), 0.05, 0.43, 0.735);
     k.add(s.grip, pipe([[0.46, 1.42, 0.6], [0.6, 1.47, 0.76], [0.64, 1.28, 0.78]], 0.011)).add(s.grip, block(0.16, 0.28, 0.045, 0.02), 0.64, 1.16, 0.78, { y: -14 }).add(s.mirror, block(0.135, 0.25, 0.004, 0.001), 0.6345, 1.16, 0.756, { y: -14 });
+  }
+
+  /** 車頂內襯與中央天窗蓋 */
+  protected roof(k: Kit, s: ReturnType<typeof skins>) {
+    k.add(s.lining, block(0.86, 0.05, 1.3, 0.02), 0.025, 1.635, -0.07).add(s.panel, block(0.5, 0.02, 0.5, 0.008), 0, 1.605, -0.05).add(s.grip, block(0.16, 0.025, 0.03, 0.01), 0, 1.587, 0.12);
   }
 
   /** 座椅、左右操作台、開關 */
@@ -86,7 +91,7 @@ export class ExcavatorCab {
   }
 
   /** 行走桿連踏板,一起前後擺 */
-  private track(s: ReturnType<typeof skins>, x: number) {
+  protected track(s: ReturnType<typeof skins>, x: number) {
     const g = new THREE.Group(), k = new Kit(), out = Math.sign(x);
     k.add(s.metal, pipe([[0, 0, 0], [0, 0.16, 0], [out * 0.03, 0.34, -0.03], [out * 0.03, 0.47, -0.035]], 0.0095, true, 12)).add(s.grip, lathe([[0.012, 0], [0.018, 0.01], [0.0165, 0.05], [0.019, 0.09], [0.0165, 0.108], [0, 0.112]]), out * 0.03, 0.45, -0.035, { x: -4 });
     k.add(s.frame, rod(0.02, 0.07, 'x', 16)).add(s.pedal, block(0.1, 0.016, 0.2, 0.006), out * 0.045, 0.045, -0.03, { x: -14 });

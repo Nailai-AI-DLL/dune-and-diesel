@@ -20,7 +20,7 @@ const put = (s: Site, x: number, z: number, heading = 0, more = {}) => {
 };
 /** 其他機具移開的平坦工地 */
 const empty = (land = false, p = params) => {
-  const s = new Site(p, undefined, land ? desertLand : undefined);
+  const s = new Site(p, undefined, land ? desertLand : undefined); Object.assign(s.crane, { x: 57, z: -57 });
   (['excavator', 'truck', 'dozer', 'loader', 'roller'] as const).forEach((v, i) => Object.assign(s[v], { x: -45, z: -40 + i * 12 }));
   put(s, 0, -14); return s;
 };

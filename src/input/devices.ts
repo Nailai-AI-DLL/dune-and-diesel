@@ -1,6 +1,6 @@
 import { GAME_KEYS, PAD, type PadSnapshot } from './mapping';
 
-export type Action = 'toggleView' | 'toggleHints' | 'switchVehicle' | 'vehicle1' | 'vehicle2' | 'vehicle3' | 'vehicle4' | 'vehicle5' | 'vehicle6' | 'vehicle7' | 'vehicle8' | 'toggleSound' | 'toggleTuning' | 'toggleSimple' | 'leftPress' | 'rightClick' | 'space' | 'menu';
+export type Action = 'toggleView' | 'toggleHints' | 'switchVehicle' | 'vehicle1' | 'vehicle2' | 'vehicle3' | 'vehicle4' | 'vehicle5' | 'vehicle6' | 'vehicle7' | 'vehicle8' | 'vehicle9' | 'hook' | 'toggleSound' | 'toggleTuning' | 'toggleSimple' | 'leftPress' | 'rightClick' | 'space' | 'menu';
 
 /** 收集鍵盤、滑鼠、手把的原始狀態。失焦時全部歸零。 */
 export class Devices {
@@ -121,6 +121,7 @@ export class Devices {
     }
     const now = this.pad?.buttons ?? [];
     if (now[PAD.Y] && !this.prevButtons[PAD.Y]) this.actions.push('switchVehicle');
+    if (now[PAD.RT] && !this.prevButtons[PAD.RT]) this.actions.push('hook');
     if (now[PAD.R3] && !this.prevButtons[PAD.R3]) this.actions.push('toggleView');
     if (now[PAD.VIEW] && !this.prevButtons[PAD.VIEW]) this.actions.push('toggleHints');
     // 短按開選單,長按是拉回平地

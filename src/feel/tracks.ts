@@ -25,6 +25,7 @@ export class TrackLayer {
       dozer: pair(0, p.dozer.halfTrack, p.dozer.shoe, false),
       truck: [...pair(p.truck.rearAxle + p.truck.wheelbase, p.truck.halfTrack, 0.34, true), ...pair(p.truck.rearAxle - 0.58, p.truck.halfTrack, 0.56, true)],
       tanker: [...pair(p.tanker.rearAxle + p.tanker.wheelbase, p.tanker.halfTrack, 0.34, true), ...pair(p.tanker.rearAxle - 0.58, p.tanker.halfTrack, 0.56, true)],
+      crane: [...pair(p.crane.rearAxle + p.crane.wheelbase, p.crane.halfTrack, 0.5, true), ...pair(p.crane.rearAxle, p.crane.halfTrack, 0.5, true)],
       // 壓路機的輪胎不留胎紋,壓平的地面才不會又被壓花
       roller: [],
       // 後輪走在刮平的地面上,前輪的痕跡會被刀刮掉

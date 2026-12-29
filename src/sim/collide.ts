@@ -1,5 +1,7 @@
 import type { Params } from '../config/params';
 import type { Pose, Vec3 } from './chassis';
+import type { Body } from './cargo';
+import type { CraneState } from './crane';
 import type { DozerState } from './dozer';
 import { hammerCenters, type BreakerState } from './breaker';
 import { bucketCenter, type ExcavatorState } from './excavator';
@@ -9,12 +11,12 @@ import { rollerFront, type RollerState } from './roller';
 import { loaderSpheres, type LoaderState } from './loader';
 import { footprintPenetration, truckPenetration, type TruckState } from './truck';
 
-export interface Fleet { excavator: ExcavatorState; truck: TruckState; dozer: DozerState; loader: LoaderState; roller: RollerState; grader: GraderState; tanker: TankerState; breaker: BreakerState }
+export interface Fleet { excavator: ExcavatorState; truck: TruckState; dozer: DozerState; loader: LoaderState; roller: RollerState; grader: GraderState; tanker: TankerState; breaker: BreakerState; crane: CraneState }
 export type VehicleName = keyof Fleet;
-export const VEHICLES: readonly VehicleName[] = ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker'];
+export const VEHICLES: readonly VehicleName[] = ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker', 'crane'];
 
 /** 上車身會迴轉、裝有手臂的機具 */
-export const hasArm = (v: VehicleName): v is 'excavator' | 'breaker' => v === 'excavator' || v === 'breaker';
+export const hasArm = (v: VehicleName): v is 'excavator' | 'breaker' | 'crane' => v === 'excavator' || v === 'breaker' || v === 'crane';
 
 interface Disc { x: number; z: number; radius: number; top: number }
 interface Ball { at: Vec3; radius: number }
@@ -24,9 +26,11 @@ const spread = (s: Pose, cfg: { discs: readonly { r: number; w: number; radius: 
   const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
   return cfg.discs.map(({ r, w, radius }) => ({ x: s.x + fx * r + fz * w, z: s.z + fz * r - fx * w, radius, top: s.y + cfg.bodyHeight }));
 };
+/** 吊車的配重會隨上車身轉出底盤 */
+const tail = (s: CraneState, p: Params): Disc => { const { r, radius, top } = p.crane.tail, a = s.heading + s.swing; return { x: s.x + Math.sin(a) * r, z: s.z + Math.cos(a) * r, radius, top: s.y + top }; };
 /** 車身以直立圓柱表示;卡車另用方框 */
 const discs = (name: Exclude<VehicleName, 'truck'>, f: Fleet, p: Params): Disc[] =>
-  hasArm(name) ? [{ x: f[name].x, z: f[name].z, radius: p[name].clearRadius, top: f[name].y + p[name].bodyHeight }]
+  name === 'crane' ? [...spread(f.crane, p.crane), tail(f.crane, p)] : hasArm(name) ? [{ x: f[name].x, z: f[name].z, radius: p[name].clearRadius, top: f[name].y + p[name].bodyHeight }]
     : name === 'roller' ? [...spread(f.roller, p.roller), ...spread(rollerFront(f.roller, p.roller), p.roller.front)] : spread(f[name], p[name]);
 /** 可動的鏟斗以圓球表示 */
 const balls = (name: VehicleName, f: Fleet, p: Params): Ball[] =>
@@ -40,6 +44,12 @@ const ballDisc = (a: Ball[], b: Disc[]) => Math.max(FAR, ...a.flatMap((i) => b.m
   return i.radius - (Math.hypot(Math.max(side, 0), Math.max(up, 0)) + Math.min(Math.max(side, up), 0));
 })));
 const ballBall = (a: Ball[], b: Ball[]) => Math.max(FAR, ...a.flatMap((i) => b.map((j) => i.radius + j.radius - Math.hypot(i.at.x - j.at.x, i.at.y - j.at.y, i.at.z - j.at.z))));
+
+/** 全部機具的外形,用來推開與擋住吊物;卡車與灑水車同底盤 */
+export const bodies = (f: Fleet, p: Params): Body[] => VEHICLES.flatMap((v) => [
+  ...(v === 'truck' ? spread(f.truck, { discs: p.tanker.discs, bodyHeight: p.truck.cabHeight }) : discs(v, f, p)).map((d, i): Body => ({ ...d, base: f[v].y + (v === 'crane' && i === p.crane.discs.length ? p.crane.tail.base : 0), ball: false })),
+  ...balls(v, f, p).map(({ at, radius }): Body => ({ x: at.x, z: at.z, radius, base: at.y - radius, top: at.y + radius, ball: true })),
+]);
 
 /** name 與其他每台機具互相侵入的深度(正值為重疊),項目數固定。 */
 export function fleetContacts(name: VehicleName, f: Fleet, p: Params): number[] {

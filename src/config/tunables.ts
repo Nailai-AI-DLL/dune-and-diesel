@@ -59,6 +59,12 @@ export const TUNABLES: TunableGroup[] = [
     t('breaker.speed.swing', '車身迴轉', 15, 120, 1, '°/秒', rad), t('breaker.speed.boom', '大臂', 10, 60, 1, '°/秒', rad),
     t('breaker.speed.stick', '小臂', 10, 80, 1, '°/秒', rad), t('breaker.speed.bucket', '破碎錘角度', 20, 140, 1, '°/秒', rad),
   ] },
+  { name: '吊車', items: [
+    t('crane.speed.swing', '車身迴轉', 8, 60, 1, '°/秒', rad), t('crane.speed.boom', '吊臂起伏', 4, 30, 1, '°/秒', rad),
+    t('crane.speed.extend', '吊臂伸縮', 0.5, 4, 0.1, 'm/秒'), t('crane.speed.rope', '吊鉤升降', 0.5, 4, 0.1, 'm/秒'),
+    t('crane.ramp.slow', '起步與停止', 0.2, 2, 0.1, '秒'), t('crane.hook.damp', '晃動消退', 0.1, 4, 0.1),
+    t('crane.speed.drive', '最高速度', 5, 30, 1, 'km/h', 3.6), t('crane.speed.carry', '吊著時的速度', 2, 20, 1, 'km/h', 3.6),
+  ] },
   { name: '鏡頭與畫面', items: [
     t('camera.follow', '鏡頭跟隨', 0.5, 8, 0.1), t('feel.shake', '鏡頭微震', 0, 200, 5, '%', 100), t('feel.dust', '塵土量', 0, 200, 5, '%', 100), t('feel.glass', '玻璃髒污', 0, 200, 5, '%', 100),
   ] },

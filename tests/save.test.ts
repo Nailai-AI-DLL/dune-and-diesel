@@ -45,7 +45,7 @@ describe('工地存檔', () => {
     expect(b.totalVolume()).toBeCloseTo(a.totalVolume(), 2);
     // 還在崩落的格子都會重新檢查
     expect(b.terrain.activeCells).toBeGreaterThanOrEqual(a.terrain.activeCells);
-    for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker'] as const) {
+    for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker', 'crane'] as const) {
       const { vel, ...pose } = a[v], { vel: stopped, ...got } = b[v];
       expect(got).toEqual(pose); expect(Object.keys(stopped)).toEqual(Object.keys(vel)); expect(Object.values(stopped).every((x) => x === 0)).toBe(true);
     }
@@ -77,7 +77,7 @@ describe('工地存檔', () => {
     expect(a.totalVolume()).toBeCloseTo(before, 5); expect(put(new Site(params), take(a))).toBe(true);
   });
   /** 壓路機出現之前的存檔:沒有它、平地機、灑水車與破碎錘,也沒有壓實層與濕度 */
-  const older = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).roller; delete (s.state.fleet as Partial<SiteState['fleet']>).grader; delete (s.state.fleet as Partial<SiteState['fleet']>).tanker; delete (s.state.fleet as Partial<SiteState['fleet']>).breaker; delete s.state.dried; for (const t of s.tiles) { delete t.wet; delete t.packed; delete t.packedMix; } return s; };
+  const older = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).roller; delete (s.state.fleet as Partial<SiteState['fleet']>).grader; delete (s.state.fleet as Partial<SiteState['fleet']>).tanker; delete (s.state.fleet as Partial<SiteState['fleet']>).breaker; delete (s.state.fleet as Partial<SiteState['fleet']>).crane; delete s.state.cargo; delete s.state.dried; for (const t of s.tiles) { delete t.wet; delete t.packed; delete t.packedMix; } return s; };
   it('平地機出現之前的存檔:壓路機與壓實層照舊,只補上平地機;起點有坑時改放附近', () => {
     const a = worked(), t = a.terrain; Object.assign(a.roller, { x: 25, z: 20, shaking: true });
     t.packed[0] = 0; const s = take(a); delete (s.state.fleet as Partial<SiteState['fleet']>).grader;
@@ -105,7 +105,7 @@ describe('工地存檔', () => {
     expect(Math.hypot(c.tanker.x - x, c.tanker.z - z)).toBeGreaterThan(3); expect(Math.max(...fleetContacts('tanker', c, params))).toBeLessThan(0);
   });
   it('破碎錘出現之前的存檔:其他都照舊,只補上破碎錘;露頭的位置已被挖過時,岩石退到坑底以下', () => {
-    const strip = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).breaker; for (const t of s.tiles) delete t.rock; return s; };
+    const strip = (site: Site) => { const s = take(site); delete (s.state.fleet as Partial<SiteState['fleet']>).breaker; delete (s.state.fleet as Partial<SiteState['fleet']>).crane; delete s.state.cargo; for (const t of s.tiles) delete t.rock; return s; };
     const a = fresh(), { x, z } = OUTCROP; Object.assign(a.tanker, { x: 30, z: -20 });
     // 舊版沒有岩石,這裡可以直接挖下去
     a.terrain.rock.fill(-params.soil.bedrock); for (let i = -2; i <= 2; i += 0.5) for (let j = -2; j <= 2; j += 0.5) a.terrain.cut(x + i, z + j, a.terrain.hardAt(x + i, z + j) - 3);
@@ -114,6 +114,13 @@ describe('工地存檔', () => {
     expect(b.terrain.hardAt(x, z)).toBeLessThan(top - 2.5); for (let i = 0; i < b.terrain.hard.length; i++) if (b.terrain.rock[i] > b.terrain.hard[i] + 1e-6) throw new Error(`第 ${i} 格岩石高於地面`);
     const at = params.breaker.start, pit = fresh(); for (let i = -6; i <= 6; i += 0.5) for (let j = -6; j <= 6; j += 0.5) pit.terrain.cut(at.x + i, at.z + j, -3);
     const c = fresh(); expect(put(c, strip(pit))).toBe(true); expect(Math.hypot(c.breaker.x - at.x, c.breaker.z - at.z)).toBeGreaterThan(3); expect(Math.max(...fleetContacts('breaker', c, params))).toBeLessThan(0);
+  });
+  it('吊車出現之前的存檔:其他都照舊,只補上吊車與吊物;壞掉的吊物資料不接受', () => {
+    const a = fresh(); Object.assign(a.tanker, { x: 30, z: -20 }); a.terrain.cut(0, 12, -2); const s = take(a); delete (s.state.fleet as Partial<SiteState['fleet']>).crane; delete s.state.cargo;
+    const b = fresh(); expect(put(b, s)).toBe(true); expect(b.crane).toMatchObject(params.crane.start); expect(b.crane.held).toBe(-1); expect(b.yard.items).toHaveLength(9); expect(b.tanker).toMatchObject({ x: 30, z: -20 }); expect(b.terrain.topAt(0, 12)).toBeCloseTo(-2, 3);
+    // 起點附近停了別台車:吊車改放旁邊
+    Object.assign(a.tanker, { x: 1.5, z: -17.5 }); const p = take(a); delete (p.state.fleet as Partial<SiteState['fleet']>).crane; delete p.state.cargo; const c = fresh(); expect(put(c, p)).toBe(true); expect(Math.max(...fleetContacts('crane', c, params))).toBeLessThan(0);
+    for (const spoil of [(q: SiteState) => { q.fleet.crane.held = 99; }, (q: SiteState) => { q.cargo![0].x = NaN; }, (q: SiteState) => { q.cargo!.pop(); }]) { const q = take(fresh()); spoil(q.state); expect(put(fresh(), q)).toBe(false); }
   });
   it('舊存檔在露頭處挖過又填回壓實的土,接續後仍挖得動', () => {
     const a = fresh(), { x, z } = OUTCROP, t = a.terrain, i = t['index'](x, z); t.rock.fill(-params.soil.bedrock); t.packed[i] = 1.5; t.packedMix[i] = 1; t.unsaved.clear(); t['touch'](i);

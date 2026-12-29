@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { setLang } from '../src/i18n';
 import { params } from '../src/config/params';
 import { simpleTruck } from '../src/input/simple';
-import { breakerCommand, dozerCommand, graderCommand, loaderCommand, rollerCommand, tankerCommand, truckCommand } from '../src/input/mapping';
+import { breakerCommand, craneCommand, dozerCommand, graderCommand, loaderCommand, rollerCommand, tankerCommand, truckCommand } from '../src/input/mapping';
 import { BOX } from '../src/render/cabScreen';
 import { pedals, restingBed } from '../src/render/cabMotion';
 import { DozerModel } from '../src/render/dozerModel';
@@ -19,6 +19,8 @@ import { createLoader, loaderLip } from '../src/sim/loader';
 import { createGrader, moldboardHeight } from '../src/sim/grader';
 import { createRoller, drumContact } from '../src/sim/roller';
 import { createBreaker } from '../src/sim/breaker';
+import { CraneModel } from '../src/render/craneModel';
+import { createCrane, plumb } from '../src/sim/crane';
 import { createTanker } from '../src/sim/tanker';
 import { createTruck } from '../src/sim/truck';
 import { holes } from './holes';
@@ -32,6 +34,7 @@ const roller = () => { const model = new RollerModel(params.roller), s = Object.
 const grader = () => { const model = new GraderModel(params.grader), s = Object.assign(createGrader(params.grader), home); return open(model, s); };
 const tanker = () => { const model = new TankerModel(params.tanker), s = Object.assign(createTanker(params.tanker), home); return open(model, s); };
 const breaker = () => { const model = new BreakerModel(params.breaker, params.dig), s = Object.assign(createBreaker(params.breaker), home); return open(model, s); };
+const crane = () => { const model = new CraneModel(params.crane, params.excavator, params.dig), s = Object.assign(createCrane(params.crane), home); plumb(s, params.crane); return open(model, s); };
 function open<M extends { root: THREE.Group; update(s: S): void; setInterior(v: boolean): void }, S>(model: M, s: S) { model.update(s); model.setInterior(true); model.root.updateMatrixWorld(true); return { model, s }; }
 type Cab<C, S> = { group: THREE.Group; update(c: C, s: S, f: typeof quiet, dt: number): void };
 const settle = <C, S>(cab: Cab<C, S>, cmd: C, s: S, feel = quiet) => { for (let i = 0; i < 120; i++) cab.update(cmd, s, feel, 1 / 60); cab.group.updateMatrixWorld(true); };
@@ -215,6 +218,23 @@ describe('破碎錘駕駛艙', () => {
       Object.assign(s, { power: 0, touching: false, crack: 0 }); draw(); expect(words).toContain('作業'); expect(words).toContain('0%'); expect(words).not.toContain('敲擊');
     } finally { vi.unstubAllGlobals(); }
   });
+});
+
+describe('吊車駕駛艙', () => {
+  const run = (cab: ReturnType<typeof crane>['model']['interior'], cmd: ReturnType<typeof craneCommand>, s: ReturnType<typeof crane>['s'], dt = 1 / 60, n = 120) => { for (let i = 0; i < n; i++) cab.operate(cmd, s, 0, quiet, dt); cab.group.updateMatrixWorld(true); };
+  it('兩支搖桿照指令傾斜;開車時轉方向盤、踩踏板;沒有行走桿', () => {
+    const { model, s } = crane(), cab = model.interior, still = craneCommand(...keys()); run(cab, still, s); const base = [lean(cab.sticks.left), lean(cab.sticks.right)], wheel = cab.steering.wheel.quaternion.clone();
+    run(cab, craneCommand(...keys('KeyW', 'KeyA', 'KeyK', 'KeyJ')), s); const [left, right] = [lean(cab.sticks.left), lean(cab.sticks.right)];
+    // 往前推伸出、往左扳左轉;往後拉吊鉤上升、往左扳吊臂抬起
+    expect(left.z - base[0].z).toBeGreaterThan(0.1); expect(left.x - base[0].x).toBeGreaterThan(0.1); expect(right.z - base[1].z).toBeLessThan(-0.1); expect(right.x - base[1].x).toBeGreaterThan(0.1);
+    s.steer = 0.4; run(cab, craneCommand(...keys('ShiftLeft', 'KeyW', 'KeyA')), s); expect(cab.steering.wheel.quaternion.angleTo(wheel)).toBeGreaterThan(0.5); expect(lean(cab.sticks.left).distanceTo(base[0])).toBeLessThan(0.02);
+  });
+  it('螢幕顯示吊鉤高度與吊掛狀態', () => {
+    let words: string[] = []; const ctx = new Proxy({ fillText: (v: string) => words.push(v) } as Record<string, unknown>, { get: (o, k) => o[k as string] ?? (() => {}), set: () => true });
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ctx }) });
+    try { const { model, s } = crane(), draw = () => { words = []; model.interior.operate(craneCommand(...keys()), s, 0, quiet, 0.2); }; draw(); expect(words).toContain('作業'); expect(words).toContain(`${s.hookY.toFixed(1)} m`); s.held = 0; draw(); expect(words).toContain('吊掛'); } finally { vi.unstubAllGlobals(); }
+  });
+  it('抬頭看得到臂端與吊鉤,不被艙頂擋住', () => { const { model, s } = crane(); for (const boom of [0.85, 1.1]) { s.boom = boom; plumb(s, params.crane); model.update(s); model.root.updateMatrixWorld(true); expect(hidden(model.interior, { x: s.hookX, y: s.hookY, z: s.hookZ }), String(boom)).toBe(false); } });
 });
 
 describe('灑水車駕駛室', () => {

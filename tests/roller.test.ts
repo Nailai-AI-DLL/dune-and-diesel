@@ -15,7 +15,7 @@ import { Site } from '../src/sim/site';
 const dt = 1 / params.sim.hz;
 /** 其他機具移開的平坦工地 */
 const empty = (land = false) => {
-  const s = new Site(params, undefined, land ? desertLand : undefined);
+  const s = new Site(params, undefined, land ? desertLand : undefined); Object.assign(s.crane, { x: 57, z: -57 });
   (['excavator', 'truck', 'dozer', 'loader'] as const).forEach((v, i) => Object.assign(s[v], { x: -45, z: -40 + i * 12 }));
   Object.assign(s.roller, { x: 0, z: -12, heading: 0 });
   return s;
@@ -89,7 +89,7 @@ describe('壓實土壤', () => {
 
 describe('壓路機行駛', () => {
   it('調參:倒車跟著最高速度,振動時的速度可以比最高速度快', () => {
-    const p = structuredClone(params), t = new Site(p); (['excavator', 'truck', 'dozer', 'loader'] as const).forEach((v, i) => Object.assign(t[v], { x: -45, z: -40 + i * 12 }));
+    const p = structuredClone(params), t = new Site(p); Object.assign(t.crane, { x: 57, z: -57 }); (['excavator', 'truck', 'dozer', 'loader'] as const).forEach((v, i) => Object.assign(t[v], { x: -45, z: -40 + i * 12 }));
     Object.assign(p.roller.speed, { drive: 3, shaking: 4 }); Object.assign(t.roller, { x: 0, z: 0 });
     roll(t, 4, { drive: -1 }); expect(t.roller.vel.drive).toBeCloseTo(-3, 2); roll(t, 5, { drive: 1, shake: 1 }); expect(t.roller.vel.drive).toBeCloseTo(4, 2);
   });

@@ -14,7 +14,7 @@ import { createTanker, sprayCenter } from '../src/sim/tanker';
 const dt = 1 / params.sim.hz, { spray } = params.tanker;
 /** 其他機具移開的平坦工地 */
 const empty = () => {
-  const s = new Site(params);
+  const s = new Site(params); Object.assign(s.crane, { x: 57, z: -57 });
   (['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader'] as const).forEach((v, i) => Object.assign(s[v], { x: -45, z: -45 + i * 12 }));
   Object.assign(s.tanker, { x: 0, z: -20, heading: 0 });
   return s;

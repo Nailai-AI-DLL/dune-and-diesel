@@ -19,7 +19,7 @@ const shape = (site: Site, h: (x: number, z: number) => number) => {
   }
 };
 const away = (extra: Partial<Params['truck']['start']> = {}): Params =>
-  ({ ...params, breaker: { ...params.breaker, start: { x: 57, z: 57, heading: 0 } }, truck: { ...params.truck, start: { x: 0, z: -20, heading: 0, ...extra } } });
+  ({ ...params, crane: { ...params.crane, start: { x: 57, z: -57, heading: 0 } }, breaker: { ...params.breaker, start: { x: 57, z: 57, heading: 0 } }, truck: { ...params.truck, start: { x: 0, z: -20, heading: 0, ...extra } } });
 /** 開往目標點 */
 const goTo = (site: Site, x: number, z: number, limit = 60) => {
   const t = site.truck;
