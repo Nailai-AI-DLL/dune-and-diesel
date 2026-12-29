@@ -1,0 +1,116 @@
+// 用真的 Chrome 走一遍遊戲流程:首頁、選機具、操作、暫停、設定、拍照、回首頁、重新開始,以及五種語言的版面。用法:node scripts/menucheck.mjs [查詢字串] [截圖資料夾]
+// 使用全新的暫存瀏覽器設定檔,不會碰到你自己的進度。沿用已在執行的 5199 開發伺服器,沒有才自己啟動。
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const query = process.argv[2] ?? '', WEB = Number(process.env.WEB ?? 5199), CDP = Number(process.env.CDP ?? 9337), URL_ = `http://localhost:${WEB}/?${query}`;
+const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), alive = () => fetch(`http://localhost:${WEB}/`).then((r) => r.ok).catch(() => false);
+const api = (path, method = 'GET') => fetch(`http://127.0.0.1:${CDP}/json${path}`, { method }).then((r) => r.json());
+const server = await alive() ? null : spawn('npx', ['vite', '--port', String(WEB), '--strictPort'], { stdio: 'ignore', detached: true });
+const dir = mkdtempSync(join(tmpdir(), 'excavator-menu-'));
+let child, failed = 0;
+const check = (name, ok, detail = '') => { console.log(`${ok ? '通過' : '失敗'} ${name} ${detail}`); if (!ok) failed++; };
+/** 連上一個分頁 */
+async function connect(target) {
+  const ws = new WebSocket(target.webSocketDebuggerUrl), waiting = new Map(); let id = 0;
+  await new Promise((r) => { ws.onopen = r; });
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { waiting.get(m.id)?.(m.result ?? m); waiting.delete(m.id); } else if (m.method === 'Runtime.exceptionThrown') check('頁面沒有錯誤', false, m.params.exceptionDetails.exception?.description); };
+  const call = (method, params = {}) => new Promise((ok, no) => { waiting.set(++id, ok); setTimeout(() => no(new Error(`${method} 逾時`)), 15000).unref(); ws.send(JSON.stringify({ id, method, params })); });
+  await call('Runtime.enable'); await call('Page.enable');
+  const run = async (expression) => { const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result?.value; };
+  const ready = async () => { for (let i = 0; i < 100; i++) { await sleep(150); if (await run('!!window.__game').catch(() => false)) return; } throw new Error('遊戲沒有啟動'); };
+  const reload = async () => { await run('delete window.__game,window.__old=1'); await call('Page.reload'); for (let i = 0; i < 50 && await run('window.__old').catch(() => 1); i++) await sleep(50); await ready(); };
+  return { call, run, ready, reload, close: () => ws.close() };
+}
+async function launch() {
+  child = spawn(chrome, ['--headless=new', `--remote-debugging-port=${CDP}`, `--user-data-dir=${dir}`, '--no-first-run', '--window-size=1000,700', '--use-angle=metal', '--enable-unsafe-webgpu', '--mute-audio', URL_], { stdio: 'ignore' });
+  for (let i = 0; i < 60; i++) { await sleep(200); const t = await api('').then((l) => l.find((x) => x.type === 'page' && x.url.includes(String(WEB)))).catch(() => null); if (t) { const p = await connect(t); await p.ready(); return p; } }
+  throw new Error('Chrome 沒有啟動');
+}
+const quit = async () => { const gone = new Promise((r) => child.once('exit', r)); child.kill(); await gone; };
+const VK = { Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowRight: 39, ArrowLeft: 37, Enter: 13 };
+const shots = process.argv[3];
+try {
+  for (let i = 0; i < 50 && !await alive(); i++) await sleep(200);
+  let p = await launch();
+  const press = async (code) => { const o = { code, key: code.replace(/^Key/, '').toLowerCase().replace(/^(escape|arrow.*|enter)$/, code), windowsVirtualKeyCode: VK[code] ?? code.charCodeAt(3), ...(code === 'Enter' ? { text: '\r' } : {}) }; await p.call('Input.dispatchKeyEvent', { type: 'keyDown', ...o }); await sleep(60); await p.call('Input.dispatchKeyEvent', { type: 'keyUp', ...o }); await sleep(120); };
+  /** 第幾個選項;nav 為直列的主選單 */
+  const nav = async (n) => { await p.run(`document.querySelectorAll('.menu nav button')[${n}].click()`); await sleep(250); };
+  const at = (sel) => p.run(`document.querySelector(${JSON.stringify(sel)})?.textContent??''`), screen = () => p.run('__game.menu.screen'), click = async (sel) => { await p.run(`document.querySelector(${JSON.stringify(sel)}).click()`); await sleep(250); };
+  const size = (width, height) => p.call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  const picture = async (name) => { if (!shots) return; mkdirSync(shots, { recursive: true }); const r = await p.call('Page.captureScreenshot', { format: 'jpeg', quality: 80 }); writeFileSync(join(shots, `${name}.jpg`), Buffer.from(r.data, 'base64')); };
+
+  check('打開是英文首頁,名稱正確', await screen() === 'home' && await at('.menu h1') === 'Dune & Diesel' && await p.run('document.title==="Dune & Diesel"&&document.documentElement.lang==="en"') && (await at('.menu nav button')) === 'Start digging');
+  const x0 = await p.run('__game.site.excavator.z'); await press('KeyW'); await sleep(200);
+  check('首頁按鍵不會動到機具', await p.run('__game.site.excavator.z') === x0 && await p.run('document.querySelector(".hints").hidden'));
+  await sleep(2500); await p.reload(); check('只看首頁不算玩過,不會出現繼續', await at('.menu nav button') === 'Start digging');
+
+  await press('Enter'); check('選機具', await screen() === 'select');
+  await press('ArrowRight'); check('方向鍵換機具', await at('.menu h2') === 'Dump truck' && await p.run('__game.active') === 'excavator');
+  await press('Escape'); check('Esc 返回首頁', await screen() === 'home');
+  await press('Enter'); await press('ArrowRight'); await press('ArrowRight'); await click('.menu .row .main'); await sleep(1500);
+  check('開始後開的是選好的那台', await screen() === null && await p.run('__game.active') === 'dozer' && !await p.run('document.querySelector(".hints").hidden'));
+
+  const move = 'JSON.stringify([__game.site.dozer.x,__game.site.dozer.z,__game.site.terrain.changes])';
+  const parked = await p.run(move); await p.run(`window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW'}))`); await sleep(900);
+  await press('Escape'); const stopped = await p.run(move); await sleep(700);
+  check('暫停時完全停住', await screen() === 'pause' && parked !== stopped && await p.run(move) === stopped);
+  await press('Escape'); await sleep(900); const coast = await p.run(move); await sleep(600);
+  check('繼續後不會自己往前開', await screen() === null && await p.run(move) === coast);
+
+  await click('.open-menu'); check('按鈕也能開選單', await screen() === 'pause');
+  await nav(2); check('拍照模式', await screen() === 'photo'); const yaw = await p.run('__game.rig.camera.position.x');
+  await p.call('Input.dispatchMouseEvent', { type: 'mousePressed', x: 500, y: 300, button: 'right', buttons: 2, clickCount: 1 }); for (let i = 1; i < 8; i++) await p.call('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 500 + i * 20, y: 300, button: 'right', buttons: 2 }); await p.call('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 640, y: 300, button: 'right', clickCount: 1 }); await sleep(200);
+  check('拍照時可轉鏡頭', Math.abs(await p.run('__game.rig.camera.position.x') - yaw) > 0.5);
+  await p.run(`window.__saved='';HTMLAnchorElement.prototype.click=function(){window.__saved=this.download;fetch(this.href).then(r=>r.blob()).then(createImageBitmap).then(b=>{const c=document.createElement('canvas');c.width=c.height=8;const x=c.getContext('2d');x.drawImage(b,0,0,8,8);window.__tone=new Set(x.getImageData(0,0,8,8).data).size})}`);
+  await click('.menu .main'); await sleep(900); check('照片有內容', (await p.run('window.__saved')).startsWith('dune-and-diesel-') && await p.run('window.__tone') > 20, await p.run('window.__saved')); await press('Escape');
+
+  await nav(5); check('離開回到首頁,出現繼續', await screen() === 'home' && await at('.menu nav button') === 'Continue');
+  await nav(4); await p.run(`{const s=document.querySelector('.slide input');s.value=30;s.dispatchEvent(new Event('input'))} document.querySelectorAll('.fields .choice')[1].children[1].click()`); await click('.fields .choice button:nth-child(5)');
+  check('設定立即生效', await p.run('document.documentElement.lang') === 'ko' && await at('.menu h2') === '설정' && Math.abs(await p.run('__game.tuning.target.audio.volume') - 0.3) < 1e-6);
+  await p.reload(); check('重新整理後記得語言、操作方式與音量', await p.run(`document.documentElement.lang==='ko'&&__game.prefs.now.simple&&Math.abs(__game.tuning.target.audio.volume-.3)<1e-6`)); check('可以接著玩', await at('.menu nav button') === '이어하기');
+
+  // 驗收時發現過的問題
+  const down = (code, repeat = false) => p.run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{code:'${code}',key:'${code}',repeat:${repeat},bubbles:true,cancelable:true}))`);
+  await p.run(`__game.menu.host.play('truck')`); await sleep(150); await press('Escape'); await p.run(`__game.menu.open('how')`);
+  check('操作說明顯示目前的機具', await p.run(`document.querySelector('.menu .choice [aria-pressed=true]').textContent`) === '덤프트럭');
+  await p.run(`__game.menu.open('home')`); check('按住 Enter 不會連續穿過畫面', await down('Enter', true) === false && await screen() === 'home');
+  await p.run(`__game.prefs.set({muted:false});__game.menu.host.change({muted:true});__game.menu.open('settings');{const s=document.querySelector('.slide input');s.value=50;window.__s=s;s.dispatchEvent(new Event('input'))}`);
+  check('靜音時調音量會恢復聲音,拖曳不中斷', await p.run(`!__game.sound.muted&&!__game.prefs.now.muted&&window.__s.isConnected&&document.querySelectorAll('.fields>div')[2].querySelector('button').getAttribute('aria-pressed')==='true'`));
+  await p.run(`__game.menu.host.change({muted:true});__game.tuning.set('audio.volume',40)`); check('從調參面板調音量也會恢復聲音', await p.run('!__game.sound.muted&&!__game.prefs.now.muted'));
+  const widths = []; for (const q of ['high', 'medium', 'low']) { await p.run(`__game.menu.host.change({quality:'${q}'})`); widths.push(await p.run(`document.querySelector('canvas').width`)); } await p.run(`__game.menu.host.change({quality:'high'})`);
+  check('三種畫質的解析度不同', widths[0] > widths[1] && widths[1] > widths[2], widths.join());
+  await p.run(`{const s=__game.site.truck;s.load=8;__game.menu.host.change({simple:true});__game.menu.host.play('truck')}`); await sleep(300);
+  for (const type of ['mousePressed', 'mouseReleased']) await p.call('Input.dispatchMouseEvent', { type, x: 700, y: 300, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 }); await sleep(700);
+  await press('Escape'); const bed = await p.run('__game.site.truck.bed'); await sleep(300); await press('Escape'); await sleep(900);
+  check('升斗途中暫停,繼續後接著倒', bed > 0.02 && await p.run('__game.site.truck.bed') > bed, `${bed} → ${await p.run('__game.site.truck.bed')}`);
+
+  // 每種語言、每個畫面、三種視窗大小:文字不超出按鈕,內容不超出視窗,捲動後看得到全部
+  const bad = [];
+  const fit = `(()=>{const m=document.querySelector('.menu'),out=[];for(const e of document.querySelectorAll('.menu *,.hints *,.open-menu,.tuning *')){const r=e.getBoundingClientRect();if(!r.width||getComputedStyle(e).visibility==='hidden')continue;if(r.right>innerWidth+1||r.left<-17||e.scrollWidth>e.clientWidth+2&&e.clientWidth&&getComputedStyle(e).display!=='inline')out.push(e.tagName+'.'+e.className+':'+e.textContent.slice(0,24))}if(m&&!m.hidden&&!m.classList.contains('photo')){m.scrollTop=0;const a=m.firstElementChild.getBoundingClientRect().top;m.scrollTop=9999;const b=m.lastElementChild.getBoundingClientRect().bottom;if(a<0||b>innerHeight+1)out.push('捲不到 '+a+' '+b);m.scrollTop=0}return out.slice(0,3).join(' | ')})()`;
+  for (const [w, h] of [[1440, 860], [1024, 600], [760, 560]]) { await size(w, h); for (let l = 0; l < 5; l++) {
+    await p.run(`__game.menu.open('settings')`); await p.run(`document.querySelector('.fields .choice').children[${l}].click()`); const lang = await p.run('document.documentElement.lang');
+    for (const s of ['home', 'select', 'how', 'settings', 'fresh', 'pause', 'photo']) { await p.run(`__game.menu.open('${s}')`); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} ${s} ${r}`); if (w === 1440) await picture(`${s}-${lang}`); }
+    // 操作中的按鍵提示,四台機具與兩種操作方式
+    await p.run('__game.menu.host.play()'); await sleep(80);
+    for (const mode of [0, 1]) { for (const d of [1, 2, 3, 4]) { await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'Digit${d}'}))`); await sleep(70); const r = await p.run(fit); if (r) bad.push(`${lang} ${w} 提示${d}-${mode} ${r}`); const over = await p.run(`(()=>{const [a,b]=document.querySelectorAll('.hints .stick'),f=document.querySelector('.hints p').getBoundingClientRect(),q=(r)=>Math.min(r.right,f.right)-Math.max(r.left,f.left)>1&&Math.min(r.bottom,f.bottom)-Math.max(r.top,f.top)>1;return q(a.getBoundingClientRect())||q(b.getBoundingClientRect())})()`); if (over) bad.push(`${lang} ${w} 提示重疊`); if (w === 1440 && d === 1) await picture(`play${mode}-${lang}`); }
+      await p.run(`for(const t of ['keydown','keyup'])window.dispatchEvent(new KeyboardEvent(t,{code:'KeyT'}))`); await sleep(70); }
+  } }
+  check('五種語言的版面都放得下', !bad.length, bad.slice(0, 12).join('\n  '));
+  await size(1440, 860);
+
+  await p.run(`{const t=__game.site.terrain;for(let a=10;a<14;a+=.25)for(let b=12;b<16;b+=.25)t.cut(a,b,-2)} __game.menu.host.home()`); await sleep(300);
+  await nav(2); check('重新開始前先確認,預設停在保留', await screen() === 'fresh' && await p.run(`document.activeElement===document.querySelectorAll('.menu nav button')[0]`));
+  await nav(0); check('保留時地形不變', await screen() === 'home' && await p.run('__game.site.terrain.topAt(12,14)') < -1);
+  await nav(2); await p.run('window.__old=1'); await p.run(`document.querySelector('.menu .danger').click()`); for (let i = 0; i < 60 && await p.run('window.__old').catch(() => 1); i++) await sleep(100); await p.ready();
+  check('重新開始後是原始地形,並直接選機具', await screen() === 'select' && Math.abs(await p.run('__game.site.terrain.topAt(12,14)')) < 0.5);
+  p.close(); await quit();
+} finally {
+  if (child && child.exitCode === null && child.signalCode === null) await quit();
+  if (server && server.exitCode === null) process.kill(-server.pid);
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+console.log(failed ? `${failed} 項失敗` : '全部通過'); process.exitCode = failed ? 1 : 0;

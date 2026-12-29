@@ -1,0 +1,414 @@
+import * as THREE from 'three/webgpu';
+import './style.css';
+import { Sound } from './audio/sound';
+import { params } from './config/params';
+import { Preferences, QUALITY } from './config/settings';
+import { Tuning } from './config/tunables';
+import { Bench } from './dev/bench';
+import { FeelMeter } from './feel/feel';
+import { Particles } from './feel/particles';
+import { TrackLayer } from './feel/tracks';
+import { Wind } from './feel/wind';
+import { isLang, lang, onLang, setLang, t as say, TITLE, type Key } from './i18n';
+import { Devices } from './input/devices';
+import { DumpLatch, findAim, MouseArm, simpleDozer, simpleLoader, simpleTruck } from './input/simple';
+import { dozerCommand, excavatorCommand, HoldTimer, loaderCommand, PAD, truckCommand } from './input/mapping';
+import { restingBed } from './render/cabMotion';
+import { grime } from './render/cabGlass';
+import { CameraRig, type CameraTarget } from './render/cameraRig';
+import { DozerModel } from './render/dozerModel';
+import { ExcavatorModel } from './render/excavatorModel';
+import { ClodMesh } from './render/clods';
+import { blowing, groundMaterial } from './render/groundMaterial';
+import { LoaderModel } from './render/loaderModel';
+import { MarkMap } from './render/markMap';
+import { ParticleMesh } from './render/particleMesh';
+import { createScene } from './render/scene';
+import { TerrainMesh } from './render/terrainMesh';
+import { TruckModel } from './render/truckModel';
+import { zoneMarkers } from './render/zoneMarkers';
+import { AutoSave, openSave } from './save/autosave';
+import { browserStore, claimSaving, within, type SiteStore } from './save/siteStore';
+import { VEHICLES, type Fleet, type VehicleName } from './sim/collide';
+import { idleCommand, idleDozerCommand, idleLoaderCommand, idleTruckCommand } from './sim/command';
+import { desertLand } from './sim/land';
+import { Site } from './sim/site';
+import { MenuCamera } from './render/menuCamera';
+import { Hints } from './ui/hints';
+import { Menu } from './ui/menu';
+import { TuningPanel } from './ui/tuningPanel';
+
+const FRESH = 'dune-and-diesel-fresh';
+const STILL = { dx: 0, dy: 0, wheel: 0, padYaw: 0, padZoom: 0 };
+const app = document.querySelector<HTMLElement>('#app')!;
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+/** 兩步之間的畫面狀態;速度等內部值不影響畫面 */
+function interpolate<T extends Fleet[VehicleName]>(a: T, b: T, t: number): T {
+  const out = { ...b } as Record<string, unknown>, from = a as unknown as Record<string, unknown>;
+  for (const k in out) if (typeof out[k] === 'number') out[k] = mix(from[k] as number, out[k] as number, t);
+  return out as unknown as T;
+}
+
+/** 瀏覽器封鎖網站資料時,讀取 localStorage 會直接拋錯 */
+function storage() { try { return localStorage; } catch { return null; } }
+
+const prefs = new Preferences(storage());
+const applyLang = () => { document.documentElement.lang = lang(); };
+onLang(applyLang);
+// 檢查腳本可用 ?lang= 指定語言,不改變玩家的設定
+const asked = new URLSearchParams(location.search).get('lang');
+setLang(isLang(asked) ? asked : prefs.now.lang);
+document.title = TITLE;
+
+async function start() {
+  const query = new URLSearchParams(location.search);
+  // ?play 跳過首頁直接操作(檢查腳本用);?webgl 強制使用 WebGL2;?cell= 改格子大小;?bench= 量測效能;?size= 改場地邊長(只在量測時有效)
+  const begun = performance.now();
+  if (query.has('bench') && Number(query.get('size')) >= 64) params.world.size = Number(query.get('size'));
+  const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: query.has('webgl') });
+  await renderer.init();
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  app.append(renderer.domElement);
+
+  const cell = Number(query.get('cell')) || params.soil.cell;
+  // 系統要求減少動態時,預設不震動(仍可在面板打開)
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (still) params.feel.shake = 0;
+  let site: Site;
+  // 量測效能時一律用預設值
+  const tuning = new Tuning(params, query.has('bench') ? null : storage(), () => site.terrain.wake());
+  site = new Site(params, cell, desertLand);
+  let active: VehicleName = 'excavator';
+  // 量測與改格子大小時不讀也不存
+  let store: SiteStore | null = null, mine = true, readable = false, seated = false, greeting: Key | '' = '', problem: Key | '' = '';
+  if (!query.has('bench') && !query.has('cell')) try {
+    mine = await claimSaving();
+    if (mine) {
+      store = browserStore();
+      const found = await openSave(site, store);
+      readable = true; active = found.active; seated = found.cab;
+      greeting = ({ none: '', loaded: 'say.loaded', unfit: 'say.unfit' } as const)[found.result];
+    } else problem = 'say.otherTab';
+  } catch (e) { console.warn('無法使用存檔', e); problem = 'say.noRead'; }
+  const { scene, follow, update: updateScene } = createScene(renderer, params.world.size, still);
+  const marks = new MarkMap(renderer, params.world.size), tracks = new TrackLayer(params);
+  const models = {
+    excavator: new ExcavatorModel(params.excavator, params.dig), truck: new TruckModel(params.truck),
+    dozer: new DozerModel(params.dozer), loader: new LoaderModel(params.loader),
+  };
+  const pose = (f: Fleet) => { models.excavator.update(f.excavator); models.truck.update(f.truck); models.dozer.update(f.dozer); models.loader.update(f.loader); };
+  const ground = new TerrainMesh(site.terrain, groundMaterial({ texture: marks.target.texture, world: params.world.size, texels: marks.target.width }), site.zone), clods = new ClodMesh((x, z) => site.terrain.heightAt(x, z));
+  const particles = new Particles((x, z) => site.terrain.heightAt(x, z)), effects = new ParticleMesh(particles);
+  const wind = new Wind();
+  const feel = new FeelMeter(), sound = new Sound(params.audio);
+  scene.add(effects.group, ...VEHICLES.map((v) => models[v].root), zoneMarkers(site.zone), ground.group, clods.mesh);
+  const devices = new Devices(renderer.domElement);
+  const rig = new CameraRig(params.camera, site.terrain);
+  const hints = new Hints(document.body), panel = new TuningPanel(document.body, tuning);
+
+  const resize = () => { renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * QUALITY[query.has('bench') ? 'high' : prefs.now.quality]); renderer.setSize(innerWidth, innerHeight); rig.resize(innerWidth / innerHeight); };
+  addEventListener('resize', resize);
+  resize();
+
+  const snapshot = (): Fleet => ({ excavator: { ...site.excavator }, truck: { ...site.truck }, dozer: { ...site.dozer }, loader: { ...site.loader } });
+  let prev = snapshot();
+  const setInterior = () => { for (const v of VEHICLES) models[v].setInterior(rig.mode === 'cab' && active === v && !cinematic()); };
+  const drive = (name: VehicleName) => {
+    if (name === active) return;
+    active = name;
+    devices.letGo();
+    arm.reset(); latch.reset();
+    rig.jump();
+    setInterior();
+    outside();
+  };
+  const ray = new THREE.Raycaster();
+  /** 點擊畫面上的機具;被地形擋住時不算 */
+  const pick = (at: { x: number; y: number }) => {
+    ray.setFromCamera(new THREE.Vector2(at.x, at.y), rig.camera);
+    // 射線不會自動略過隱藏的零件(駕駛艙視角時的艙殼)
+    const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
+    const hit = (o: THREE.Object3D) => ray.intersectObject(o, true).find((h) => shown(h.object))?.distance ?? Infinity;
+    const [near, name] = VEHICLES.map((v) => [hit(models[v].root), v] as const).reduce((a, b) => (b[0] < a[0] ? b : a));
+    if (near < hit(ground.group)) drive(name);
+  };
+  // 存檔狀態記的是文字代號,換語言時才能跟著換
+  let warning: Key | '' = problem;
+  const showSaving = (key: Key | '' = warning) => { warning = key; hints.warn(key && say(key)); panel.status(say(key || (autosave ? 'say.saving' : 'say.notSaving'))); };
+  // 讀不到舊存檔時整場不存,以免蓋掉
+  const autosave = store && readable ? new AutoSave(site, store, () => ({ active, cab: rig.mode === 'cab' }), (ok) => showSaving(ok ? '' : 'say.noWrite')) : null;
+  /** 清掉存檔並重新載入,回到選機具 */
+  const fresh = () => {
+    if (!mine) { menu?.back(); hints.say(say('say.useOther')); return; }
+    (autosave ? autosave.restart() : store ? within(store.setAside()) : Promise.resolve()).then(() => { try { sessionStorage.setItem(FRESH, '1'); } catch { /* 改從首頁開始 */ } location.reload(); }, () => hints.say(say('say.clearFailed')));
+  };
+  const labels = () => { showSaving(); panel.footer(say('tune.fresh'), say('tune.sure'), fresh); };
+  labels(); onLang(labels);
+  /** 只看不玩時不存,首頁才分得出有沒有玩過 */ let touched = greeting === 'say.loaded';
+  if (autosave) {
+    const keep = () => { if (touched) void autosave.flush(); };
+    addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
+    // 離開前越早開始寫越保險;之後若還有變動,pagehide 再補一次
+    addEventListener('beforeunload', keep);
+    addEventListener('pagehide', keep);
+  }
+  const hold = new HoldTimer(params.recover.hold);
+  const step = 1 / params.sim.hz;
+  let last = 0, acc = 0, stuck = 0, simple = false;
+  let menu: Menu | null = null;
+  /** 首頁與選機具時由展示鏡頭拍攝 */ const cinematic = () => menu?.screen !== null && menu?.screen !== undefined && (atHome || menu.screen === 'select');
+  /** 在首頁(含從首頁打開的設定等);否則為遊戲中或暫停 */ let atHome = false;
+  const latch = new DumpLatch(), arm = new MouseArm(), aimRay = new THREE.Raycaster();
+  /** 滑鼠模式的瞄準圈:白色為地面,黃色為卡車 */
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false }));
+  ring.renderOrder = 6;
+  scene.add(ring);
+  /** 滑鼠模式開挖土機時,鏡頭不隨車身迴轉,否則游標指的地方會一直跑 */
+  const outside = () => { if (simple && active === 'excavator' && rig.mode === 'cab') { rig.toggle(); setInterior(); } };
+  const ready = performance.now();
+  const bench = Bench.fromUrl(() => ({ cell, size: params.world.size, startupMs: Math.round(ready - begun), geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, backend: 'isWebGPUBackend' in renderer.backend ? 'WebGPU' : 'WebGL2' }));
+
+  // ?view=cab:坐在駕駛艙內量測;?ride=truck 等可指定坐哪一台
+  if (bench && query.get('view') === 'cab') { const ride = VEHICLES.find((v) => v === query.get('ride')); if (ride) active = ride; rig.toggle(); setInterior(); }
+  if (seated) { rig.toggle(); setInterior(); }
+  if (bench) sound.wake();
+  // 量測時卸土區同時有土在沉降,涵蓋兩處地形一起更新的情況
+  if (bench) for (let i = 0; i < 40; i++) site.terrain.deposit(site.zone.x - 5 + (i % 8) * 1.4, site.zone.z - 4 + Math.floor(i / 8) * 2, 1, 1.5);
+
+  /** 行駛揚起的塵土與空中落土帶出的細塵 */
+  const trail = (dt: number) => {
+    const t = site.truck, e = site.excavator, amount = params.feel.dust * dt;
+    const behind = (s: { x: number; y: number; z: number; heading: number }, r: number) => [s.x + Math.sin(s.heading) * r, s.y + 0.2, s.z + Math.cos(s.heading) * r] as const;
+    if (Math.abs(t.vel.drive) > 1) particles.puff(...behind(t, params.truck.rearAxle), Math.abs(t.vel.drive) * 2.2 * amount, 1.5, 0.36);
+    const l = site.loader, d = site.dozer;
+    if (Math.abs(l.vel.drive) > 1) particles.puff(...behind(l, params.loader.rearAxle), Math.abs(l.vel.drive) * 2.2 * amount, 1.4, 0.33);
+    if (feel.now.dozerSpeed > 0.3) particles.puff(...behind(d, -1.2), feel.now.dozerSpeed * 3 * amount, 1.5, 0.22, 0.3);
+    if (feel.now.tracks > 0.2) particles.puff(...behind(e, 0), feel.now.tracks * 5 * amount, 1.5, 0.22, 0.3);
+    particles.veil(site.clods, params.feel.dust, dt);
+  };
+  const ear = new THREE.Vector3();
+  /** 聲源相對鏡頭的左右與遠近 */
+  const place = (s: { x: number; y: number; z: number }) => {
+    ear.set(s.x, s.y + 1.5, s.z).applyMatrix4(rig.camera.matrixWorldInverse);
+    const d = ear.length();
+    return { pan: Math.max(-0.7, Math.min(0.7, ear.x / Math.max(d, 8))), near: Math.min(1, 12 / Math.max(12, d)) };
+  };
+
+  // 進場前把所有材質編譯好並實際畫一次,避免開始操作後才停頓
+  pose(site);
+  effects.warm(); clods.warm();
+  follow(site[active].x, site[active].y, site[active].z);
+  rig.update({ ...site[active], facing: site[active].heading + (active === 'excavator' ? site.excavator.swing : 0), ahead: 2.5, up: 1.8 }, models[active].eye, devices.takeCamera(), 0);
+  // 接續的機具可能在坑裡,先讓鏡頭移到看得見的位置
+  if (greeting) for (let i = 0; i < 40; i++) rig.update({ ...site[active], facing: site[active].heading + (active === 'excavator' ? site.excavator.swing : 0), ahead: 2.5, up: 1.8 }, models[active].eye, devices.takeCamera(), 0.1);
+  marks.update([], tracks.update(site), cell);
+  updateScene(rig.camera, 0);
+  // 斗內的土、升起的油壓缸平時隱藏,畫面外的機具也不會畫;這一次全部畫出來
+  const parts: [THREE.Object3D, boolean, boolean][] = [];
+  for (const v of VEHICLES) models[v].root.traverse((o) => { parts.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+  await renderer.compileAsync(scene, rig.camera);
+  renderer.render(scene, rig.camera);
+  for (const [o, visible, culled] of parts) { o.visible = visible; o.frustumCulled = culled; }
+  ring.visible = false;
+  await new Promise(requestAnimationFrame);
+  last = performance.now();
+
+  const setSimple = (on: boolean) => { simple = on; devices.letGo(); arm.reset(); latch.reset(); outside(); };
+  setSimple(prefs.now.simple && !bench);
+  sound.muted = prefs.now.muted;
+  // 靜音時調音量,就是想聽到聲音;設定頁與調參面板都適用
+  tuning.onSet = (path) => { if (path === 'audio.volume' && sound.muted) { sound.muted = false; prefs.set({ muted: false }); } };
+  if (!prefs.now.hints) hints.toggle();
+  const shot = new MenuCamera(site.terrain, still);
+  let photo = false;
+  /** 把剛畫完的畫面存成圖片 */
+  const takePhoto = () => {
+    const from = renderer.domElement, to = document.createElement('canvas');
+    to.width = from.width; to.height = from.height;
+    to.getContext('2d')!.drawImage(from, 0, 0);
+    to.toBlob((b) => {
+      if (!b) { hints.say(say('photo.failed')); return; }
+      const a = document.createElement('a'), url = URL.createObjectURL(b);
+      a.href = url; a.download = `dune-and-diesel-${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace(/\D/g, '')}.png`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      hints.say(say('photo.done'));
+    }, 'image/png');
+  };
+  const canvas = renderer.domElement;
+  menu = new Menu(document.body, {
+    settings: prefs.now, tuning, active: () => active, hasSite: () => touched, dug: () => site.dug,
+    change(s) { prefs.set(s); if (s.simple !== undefined) setSimple(s.simple); if (s.quality) resize(); if (s.muted !== undefined) sound.muted = s.muted; if (s.hints !== undefined && s.hints !== hints.on) hints.toggle(); },
+    play(v) {
+      if (v) drive(v);
+      if (!touched || greeting) { if (greeting) hints.say(say(greeting)); greeting = ''; }
+      touched = true; atHome = false;
+      menu!.close();
+      canvas.focus({ preventScroll: true });
+    },
+    // 暫停只是凍結,自動挖土與升斗會接著做;離開才取消
+    home() { atHome = true; arm.reset(); latch.reset(); panel.hide(); menu!.open('home'); if (autosave) void autosave.flush(); },
+    fresh, savePhoto() { photo = true; },
+  });
+  let wasPlaying = true, wasCinematic = false;
+  const settle = (playing: boolean) => {
+    if (playing !== wasPlaying) { devices.sleep(!playing); hints.show(playing); if (!playing) panel.hide(); }
+    if (cinematic() !== wasCinematic) { shot.cut(rig.camera); rig.jump(); }
+    wasPlaying = playing; wasCinematic = cinematic();
+    setInterior();
+  };
+  if (!bench && !query.has('play')) {
+    let restarted = false;
+    try { restarted = sessionStorage.getItem(FRESH) === '1'; sessionStorage.removeItem(FRESH); } catch { /* 從首頁開始 */ }
+    atHome = true;
+    menu.open('home');
+    if (restarted) menu.open('select');
+    shot.start();
+  } else { touched = true; if (greeting) hints.say(say(greeting)); greeting = ''; }
+  document.querySelector('.boot')?.remove();
+
+  renderer.setAnimationLoop(() => {
+    const now = performance.now();
+    const elapsed = now - last;
+    const real = Math.min((now - last) / 1000, params.sim.maxStepsPerFrame * step);
+    last = now;
+    devices.poll();
+    menu?.poll(devices.pad);
+    const playing = !menu?.screen, frozen = !playing && !atHome;
+    // 換到選單或回到操作時,放開所有按鍵並切換顯示
+    if (playing !== wasPlaying || cinematic() !== wasCinematic) settle(playing);
+    const dt = frozen ? 0 : real;
+    /** 滑鼠模式這一幀按下的動作,等瞄準位置更新後再處理 */ let press: 'dig' | 'dump' | null = null;
+    for (const a of playing ? devices.takeActions() : (devices.takeActions(), [])) {
+      if (a === 'toggleView') {
+        if (simple && active === 'excavator') hints.say(say('say.outsideOnly'));
+        else { rig.toggle(); setInterior(); }
+      } else if (a === 'toggleSimple') {
+        setSimple(!simple); prefs.set({ simple });
+        hints.say(say(simple ? 'say.mouse' : 'say.sticks'));
+      }
+      else if (a === 'leftPress') press = 'dig';
+      else if (a === 'rightClick' || a === 'space') { if (a === 'rightClick' || active === 'excavator') press = 'dump'; }
+      else if (a === 'toggleHints') prefs.set({ hints: hints.toggle() });
+      else if (a === 'menu') menu?.open('pause');
+      else if (a === 'toggleSound') { prefs.set({ muted: sound.toggle() }); hints.say(say(sound.muted ? 'say.muted' : 'say.unmuted')); }
+      else if (a === 'toggleTuning') panel.toggle();
+      else drive(a === 'switchVehicle' ? VEHICLES[(VEHICLES.indexOf(active) + 1) % VEHICLES.length] : VEHICLES[Number(a.slice(-1)) - 1]);
+    }
+    const click = devices.takeClick();
+    if (click && playing && !simple) pick(click);
+    if (hold.update(playing && (devices.keys.has('KeyR') || !!devices.pad?.buttons[PAD.MENU]), dt)) {
+      arm.reset(); latch.reset();
+      hints.say(say(site.recover(active) ? 'say.recovered' : 'say.noFlat'));
+      prev = snapshot();
+      rig.jump();
+    }
+    const input = [devices.keys, devices.pad, params.input.padDeadzone] as const;
+    if (simple && press === 'dump' && (active === 'truck' || active === 'loader')) latch.press(site[active].load);
+    const buttons = { work: devices.work, dump: devices.keys.has('Space') || latch.active(active === 'truck' || active === 'loader' ? site[active].load : 0) }, mouse = playing && simple && active === 'excavator';
+    const aimAt = (at: { x: number; y: number } | null) => {
+      if (!at) return null;
+      aimRay.setFromCamera(new THREE.Vector2(at.x, at.y), rig.camera);
+      return findAim(site, aimRay.ray.origin, aimRay.ray.direction);
+    };
+    const aim = mouse ? aimAt(devices.pointer) : null;
+    if (mouse && press === 'dig') {
+      const why = arm.dig(site, aimAt(devices.pressedAt));
+      if (why) hints.say(say(why === 'full' ? 'say.full' : 'say.blocked'));
+    }
+    if (mouse && press === 'dump' && arm.dump(site, aimAt(devices.pressedAt)) === 'far') hints.say(say('say.far'));
+    if (mouse && arm.takeFailure()) hints.say(say('say.sticky'));
+    const cmd = active === 'excavator' ? (simple ? idleCommand() : excavatorCommand(...input)) : idleCommand();
+    const truckCmd = active === 'truck' ? (simple ? simpleTruck(devices.keys, buttons) : truckCommand(...input)) : { ...idleTruckCommand(), brake: true };
+    const dozerCmd = active === 'dozer' ? (simple ? simpleDozer(site, devices.keys, buttons) : dozerCommand(...input)) : idleDozerCommand();
+    const loaderCmd = active === 'loader' ? (simple ? simpleLoader(site, devices.keys, buttons) : loaderCommand(...input)) : { ...idleLoaderCommand(), brake: true };
+    let stepped = 0;
+    for (acc += dt; acc >= step; acc -= step) {
+      stepped += step;
+      prev = snapshot();
+      if (mouse) Object.assign(cmd, arm.command(site, aim, devices.keys, step));
+      site.step(bench ? bench.pilot.command(site, step) : cmd, step, truckCmd, bench ? bench.dozer(step) : dozerCmd, loaderCmd);
+    }
+    if (touched) autosave?.update(dt);
+    // 太陡而停下時說明原因,不然像故障
+    if (active !== 'excavator') {
+      const m = site[active], gas = { truck: truckCmd, dozer: dozerCmd, loader: loaderCmd }[active].drive;
+      stuck = m.steep && Math.abs(gas) > 0.5 && Math.abs(m.vel.drive) < 0.15 && (!('ease' in m) || m.ease > 0.5) ? stuck + dt : 0;
+      if (stuck > 0.7) { hints.say(say('say.steep')); stuck = -4; }
+    }
+    const simulated = performance.now();
+    const t = acc / step, view: Fleet = {
+      excavator: interpolate(prev.excavator, site.excavator, t), truck: interpolate(prev.truck, site.truck, t),
+      dozer: interpolate(prev.dozer, site.dozer, t), loader: interpolate(prev.loader, site.loader, t),
+    };
+    pose(view);
+    ground.update();
+    marks.update(ground.moved, tracks.update(site), cell * 2.4);
+    clods.update(site.clods);
+    const happenings = site.takeHappenings();
+    feel.update(site, happenings, active, stepped);
+    particles.react(happenings, params.feel.dust);
+    trail(dt);
+    if (rig.mode === 'cab') {
+      const n = feel.now, tremor = params.feel.shake;
+      if (active === 'excavator') models.excavator.interior.update(cmd, view.excavator, { load: n.load, hydraulics: n.hydraulics, tremor }, dt);
+      else if (active === 'truck') models.truck.interior.update({ ...truckCmd, bed: restingBed(truckCmd.bed, view.truck.bed, simple) }, view.truck, { load: n.throttle, hydraulics: n.ram, tremor }, dt);
+      else if (active === 'dozer') models.dozer.interior.update(dozerCmd, view.dozer, { load: n.dozerLoad, hydraulics: n.tool, tremor }, dt);
+      else models.loader.interior.update(loaderCmd, view.loader, { load: n.loaderThrottle, hydraulics: n.tool, tremor }, dt);
+    }
+    grime.value = params.feel.glass;
+    wind.update(dt);
+    // 系統要求減少動態時不吹沙
+    const blow = still ? 0 : params.feel.dust;
+    particles.drift(view[active].x, view[active].z, wind, blow, dt);
+    blowing.travel.value = wind.travel; blowing.strength.value = wind.gust * Math.min(1, blow);
+    particles.update(dt, wind);
+    const updated = performance.now();
+    const me = view[active];
+    // 展示鏡頭拍的可能是還沒換過去的那一台
+    const target: CameraTarget = {
+      x: me.x, y: me.y, z: me.z, up: 1.8, ahead: { excavator: 2.5, truck: 0, dozer: 1.5, loader: 1.5 }[active],
+      facing: me.heading + (active === 'excavator' && !simple ? view.excavator.swing : 0),
+    };
+    const shown = menu?.screen === 'select' ? menu.looking : active, star = view[shown], show = cinematic();
+    if (show) follow(star.x, star.y, star.z); else follow(target.x, target.y, target.z);
+    ring.visible = mouse && !!arm.spot;
+    if (arm.spot) { ring.position.set(arm.spot.x, arm.spot.y + 0.05, arm.spot.z); ring.material.color.set(arm.spot.truck ? 0xf2bd4b : 0xffffff); }
+    const input2 = devices.takeCamera();
+    if (show) shot.update(rig.camera, star, real, menu?.screen === 'select', shown === 'excavator');
+    else { rig.update(target, models[active].eye, playing || menu?.screen === 'photo' ? input2 : STILL, real, frozen ? 0 : feel.now.shake * params.feel.shake); shot.blend(rig.camera, real, rig.mode === 'cab'); }
+    updateScene(rig.camera, dt);
+    sound.duck = playing ? 1 : atHome ? 0.35 : 0;
+    effects.update(rig.camera);
+    sound.update(feel.now, params.audio, {
+      digger: place(view.excavator), truck: place(view.truck), dozer: place(view.dozer), loader: place(view.loader), active: place(me), cut: place(feel.spots.cut),
+      land: place(feel.spots.land), slide: place(feel.spots.slide),
+    }, rig.mode === 'cab', dt);
+    const driving = active === 'excavator' && !simple && (devices.keys.has('ShiftLeft') || devices.keys.has('ShiftRight') || !!devices.pad?.buttons[PAD.LB]);
+    const [f, l, lift, curl] = active === 'truck' ? [truckCmd.drive, truckCmd.steer, truckCmd.bed, 0]
+      : active === 'dozer' ? [dozerCmd.drive, dozerCmd.turn, dozerCmd.blade, 0]
+      : active === 'loader' ? [loaderCmd.drive, loaderCmd.steer, loaderCmd.arm, loaderCmd.tilt]
+      : [driving ? cmd.drive : cmd.stick, driving ? cmd.turn : cmd.swing, cmd.boom, cmd.bucket];
+    if (playing) hints.update(devices.keys, {
+      vehicle: active, driving, simple, work: mouse ? arm.digging : buttons.work, dump: mouse ? arm.phase === 'dump' : buttons.dump, hold: hold.progress,
+      on: simple ? [] : [f > 0, l > 0, f < 0, l < 0, lift < 0, curl > 0, lift > 0, curl < 0],
+    });
+    renderer.render(scene, rig.camera);
+    if (photo) { photo = false; takePhoto(); }
+    bench?.frame(elapsed, simulated - now, updated - simulated, performance.now() - updated, site.terrain.activeCells);
+  });
+
+  if (import.meta.env.DEV) Object.assign(window, { __game: { site, feel, particles, wind, sound, tuning, rig, renderer, autosave, devices, menu, prefs, get active() { return active; } } });
+}
+
+start().catch((err) => {
+  console.error(err);
+  const el = document.createElement('p');
+  el.className = 'fatal';
+  document.querySelector('.boot')?.remove();
+  el.textContent = say('fatal');
+  app.append(el);
+});

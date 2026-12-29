@@ -1,0 +1,21 @@
+# Dune & Diesel
+
+瀏覽器即時 3D 舒壓挖土沙盒。目前進度:四台機具與地形的手感已由 Cooper 定案;M5 滑鼠簡易模式已由 Cooper 試玩確認;畫面(光線、地面、都市遠景、塵土、機具外觀、四台駕駛艙)已由 Cooper 定案;完整效能實測已完成,目前場地達標(見 `docs/reports/2026-12-28-效能實測.md`);正式版土地大小由 Cooper 定案為 128 公尺;挖過的地形會自動保存,下次打開接著挖(存在這個瀏覽器裡);已加入首頁、選機具、暫停、設定、拍照模式與五種語言(預設英文)。
+Esc 開選單;按 1–4 換挖土機、卡車、推土機、裝載機;T 切換滑鼠簡易模式,P 開調參面板,M 靜音。
+
+```bash
+npm install
+npm run dev      # 開發伺服器
+npm test         # 模擬與輸入測試
+npm run build    # 型別檢查 + 打包
+node scripts/savecheck.mjs   # 用真的 Chrome 檢查自動保存
+node scripts/menucheck.mjs   # 用真的 Chrome 走一遍流程並檢查五種語言的版面
+```
+
+- 規劃與里程碑:`docs/plans/手感原型規劃.md`
+- 決策:`docs/decisions/`
+- 手感數值:`src/config/params.ts`
+- 文字與翻譯:`src/i18n/text.ts`(一句一列,五種語言)
+- 網址參數:`?play` 跳過首頁、`?lang=ja` 指定語言、`?webgl` 強制 WebGL2、`?cell=0.125` 改格子大小、`?bench=30` 自動挖掘並量測(可加 `&size=256` 改場地邊長)
+- 畫面對照:`node scripts/shots.mjs <資料夾> [webgl] [角度]`,從固定角度拍圖,改畫面前後各拍一次。改塵土或特效時,再用 `DPR=2 node scripts/shots.mjs <資料夾> "" heavy` 量最吃力的情況
+- 效能量測:`npm run build && node scripts/bench.mjs 18`(逐一執行,需要 Chrome;可加查詢字串,例如 `300 webgl "dpr=2"`)

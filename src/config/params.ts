@@ -1,0 +1,141 @@
+/** 所有可調數值集中在此。均為調參起點,手感由試玩決定。角度一律用弧度。 */
+const deg = Math.PI / 180;
+
+export const params = {
+  sim: { hz: 60, maxStepsPerFrame: 6 },
+  world: { size: 128, /** 大於最大伸距,鏟斗不會伸出地圖 */ edgeMargin: 11 },
+  excavator: {
+    /** 大臂根部,相對於上車身中心(r 向前、y 向上) */
+    boomPivot: { r: 0.1, y: 1.9 },
+    boomLength: 5.7,
+    stickLength: 2.9,
+    bucketLength: 1.45,
+    bucketWidth: 1.2,
+    trackGauge: 2.4,
+    /** 鏟斗不得進入的車身範圍:半徑與高度 */
+    bodyRadius: 2.4,
+    bodyHeight: 3,
+    limits: {
+      /** 大臂仰角 */
+      boom: { min: -40 * deg, max: 60 * deg },
+      /** 小臂相對大臂的內折角,越小越伸直 */
+      stick: { min: 30 * deg, max: 145 * deg },
+      /** 鏟斗相對小臂的捲入角 */
+      bucket: { min: -30 * deg, max: 135 * deg },
+    },
+    speed: {
+      swing: 60 * deg, boom: 30 * deg, stick: 40 * deg, bucket: 70 * deg,
+      drive: 5 / 3.6, turn: 30 * deg,
+    },
+    /** 爬坡上限,以及開始減速的緩衝角度 */ maxSlope: 30 * deg, slopeEase: 8 * deg,
+    /** 車身貼合地形的反應速度(每秒) */ settleRate: 8,
+    trackHalfLength: 1.65,
+    /** 含車尾迴轉的半徑,用於與卡車保持距離;鏟斗對卡車的碰撞半徑 */ clearRadius: 2.9, bucketRadius: 0.7,
+    /** 從靜止到全速、從全速到靜止的秒數 */
+    ramp: { start: 0.25, stop: 0.15, driveStart: 0.5, driveStop: 0.3 },
+    initial: { boom: 38 * deg, stick: 95 * deg, bucket: 55 * deg },
+  },
+  truck: {
+    start: { x: 7.5, z: 1, heading: 0 },
+    /** 外框:車尾、車頭、半寬、駕駛室後緣與高度(公尺,r 向前) */
+    rear: -3.4, front: 3.9, halfWidth: 1.3, cabRear: 1.9, cabHeight: 2.9,
+    /** 軸距、後軸位置;貼地取樣的半長與半輪距 */
+    wheelbase: 4.2, rearAxle: -1.8, halfLength: 2.7, halfTrack: 1.05,
+    bed: {
+      /** 後方轉軸位置 */ hinge: { r: -3.3, y: 1.3 },
+      /** 內部寬、長與斗壁高 */ width: 2.3, length: 4.7, wall: 1,
+      capacity: 10, maxAngle: 50 * deg,
+      /** 升到此角度開始卸土、到此角度全部卸光 */ spillStart: 18 * deg, spillEnd: 45 * deg,
+      /** 卸土速度上限(立方公尺/秒)與反應時間 */ pourMax: 4, pourTime: 0.6,
+      /** 鏟斗倒土時,偏離車斗多少公尺內會被略微導入 */ assist: 1.2,
+      /** 滿溢的土落在車側多遠,太近會流到輪下 */ spillOut: 1.2,
+    },
+    speed: { drive: 30 / 3.6, reverse: 10 / 3.6, /** 車斗升起時 */ bedUp: 2, bed: 14 * deg },
+    /** 加速、煞車、放開油門滑行到停止的秒數 */ ramp: { start: 3, brake: 1.6, coast: 3 },
+    maxSteer: 34 * deg, steerRate: 70 * deg, /** 到此速度時可轉角度減半 */ steerFade: 6,
+    maxSlope: 20 * deg, /** 輪下地面起伏上限 */ maxRough: 0.5,
+    settleRate: 8, edgeMargin: 5,
+  },
+  dozer: {
+    start: { x: -14, z: 6, heading: 0 },
+    halfLength: 1.6, halfTrack: 1, /** 履帶寬 */ shoe: 0.55, bodyHeight: 3,
+    /** 平面避讓圓:沿車身的位置、左右位置與半徑 */ discs: [{ r: -1, w: 0, radius: 1.6 }, { r: 0.7, w: 0, radius: 1.6 }, { r: 2.2, w: 1, radius: 0.75 }, { r: 2.2, w: -1, radius: 0.75 }],
+    blade: {
+      /** 離車身中心多遠、寬、高 */ reach: 2.5, width: 3.4, height: 1.25,
+      /** 刀刃相對履帶底面的升降範圍 */ min: -0.3, max: 0.95, initial: 0.6, /** 放開時多近會自動齊平 */ snap: 0.1,
+      /** 自動控深:每次最多切入硬土多深;低於 hug 的刀高在車身傾到 hugSlope 時收回 */ maxCut: 0.22, hug: 0.3, hugSlope: 8 * deg,
+      /** 坡度跟隨速度(每秒),越小推得越平 */ hold: 1.2,
+      /** 刀前土堆達此體積算滿載;土堆的前坡 */ capacity: 3.5, heapSlope: 0.6, /** 阻力:每公尺切深、滿載 */ resistance: 1.4, loadResistance: 0.6, minSpeed: 0.3,
+    },
+    speed: { drive: 8 / 3.6, reverse: 9 / 3.6, turn: 35 * deg, lift: 0.7 },
+    ramp: { start: 0.6, stop: 0.35 },
+    maxSlope: 30 * deg, maxRough: 0.6, settleRate: 8, edgeMargin: 5,
+  },
+  loader: {
+    start: { x: -9.5, z: -12, heading: 0 },
+    wheelbase: 3.1, rearAxle: -1.55, halfLength: 1.9, halfTrack: 0.98, wheelRadius: 0.72, bodyHeight: 3.1,
+    discs: [{ r: -1.9, w: 0, radius: 1.3 }, { r: -0.4, w: 0, radius: 1.3 }, { r: 1.05, w: 0, radius: 1.3 }],
+    armPivot: { r: 0.9, y: 1.9 }, armLength: 2.6,
+    bucket: { width: 2.7, /** 斗刃相對轉軸 */ lip: { u: 1.15, v: -0.27 }, radius: 0.45, capacity: 2.5, spillStart: -18 * deg, spillEnd: -42 * deg, pourMax: 5, pourTime: 0.3 },
+    limits: { arm: { min: -42 * deg, max: 43 * deg }, tilt: { min: -50 * deg, max: 45 * deg }, /** 鏟斗比此角度更朝下時不鏟土 */ scoop: -12 * deg },
+    initial: { arm: -25 * deg, tilt: 0 },
+    /** 斗刃最多壓入硬土多深 */ bite: 0.12,
+    resistance: 0.9, minSpeed: 0.2,
+    speed: { drive: 20 / 3.6, reverse: 15 / 3.6, arm: 24 * deg, tilt: 55 * deg },
+    ramp: { start: 1.8, brake: 0.9, coast: 1.2 },
+    maxSteer: 38 * deg, steerRate: 80 * deg, steerFade: 5,
+    maxSlope: 25 * deg, maxRough: 0.5, settleRate: 8, edgeMargin: 5,
+  },
+  /** 場外卸土區:倒在此處的土會慢慢消失。inset 為離地圖邊緣的距離 */
+  zone: { size: 20, inset: 10, /** 每秒沉降公尺 */ sinkRate: 0.08 },
+  recover: {
+    /** 長按秒數 */ hold: 1,
+    grid: 0.5, /** 比爬坡上限再保守多少 */ slopeReserve: 1.5 * deg,
+    /** 相連地面至少要有全場最大一片的這個比例才算脫困 */ minShare: 0.25,
+    /** 原地已是平地時,至少移開多遠 */ minMove: 8,
+    maxSlope: 8 * deg, maxRough: 0.15,
+    /** 裝載機拉回時的姿勢 */ carry: { arm: -20 * deg, tilt: 35 * deg },
+    /** 拉回時的手臂姿勢,鏟斗朝上以保留載土 */ arm: { boom: 45 * deg, stick: 100 * deg, bucket: 128 * deg },
+  },
+  soil: {
+    /** 格子大小(公尺) */ cell: 0.25,
+    /** 原地面以下多深是挖不動的岩盤 */ bedrock: 12,
+    /** 地圖最外圈不可挖的寬度 */ border: 1,
+    /** 硬土挖起後的膨脹係數 */ swell: 1.25,
+    looseSlope: 35 * deg, hardSlope: 65 * deg,
+    /** 崩落整體快慢的倍率 */ slideSpeed: 1,
+    /** 各土質的挖掘阻力倍率與陡壁角度(硬土用 hardSlope) */
+    sandResistance: 0.45, gravelResistance: 1.6, sandSlope: 45 * deg, gravelSlope: 55 * deg,
+    /** 每步滑落超出量的比例與上限(公尺) */ slideRate: 0.25, slideMax: 0.03,
+    /** 超出量很大時改按此比例滑落,避免來不及散開而堆成柱 */ steepRate: 0.12, crumbleMax: 0.04,
+    /** 高差小於此值視為穩定 */ settle: 0.003,
+    maxCellsPerStep: 8000,
+    gravity: 9.8,
+    /** 落土散開的半徑 */ spread: 0.35,
+  },
+  dig: {
+    /** 鏟斗容量,鬆土立方公尺 */ capacity: 1,
+    /** 挖掘時的最低速度比例 */ minSpeed: 0.25,
+    /** 每公尺切入深度的阻力;鬆土相對硬土的阻力;滿斗後的倍率 */
+    resistance: 1.6, looseResistance: 0.35, fullResistance: 1.6,
+    /** 斗背可壓入硬土的深度,避免小凸起就卡住 */ backTolerance: 0.1,
+    /** 開口傾斜到此角度開始掉土、到此角度全部倒光 */ spillStart: 75 * deg, spillEnd: 125 * deg,
+    /** 倒土速度上限(立方公尺/秒)與反應時間 */ pourMax: 2.2, pourTime: 0.25,
+    /** 側移或倒推時,鬆土撥到多遠;埋得比此厚度深就不撥 */ pushAhead: 0.6, pushDepth: 0.6,
+  },
+  camera: {
+    distance: 14, minDistance: 6, maxDistance: 40,
+    pitch: 20 * deg, minPitch: -5 * deg, maxPitch: 85 * deg,
+    yawOffset: 28 * deg,
+    /** 鏡頭跟隨車身迴轉的速度(每秒),越大越緊 */
+    follow: 2.5,
+    /** 換車時鏡頭移過去的速度(每秒) */ switchSpeed: 5,
+    dragSensitivity: 0.005, padYawSpeed: 90 * deg, padZoomSpeed: 1.2,
+    fov: 50, cabFov: 68, minCabFov: 35, maxCabFov: 85,
+  },
+  /** 1 為預設強度;震動合計最大約 0.32° 與 2 公分;glass 為駕駛艙玻璃的髒污 */
+  feel: { shake: 1, dust: 1, glass: 1 },
+  audio: { volume: 0.6, engine: 0.8, hydraulics: 0.8, soil: 1 },
+  input: { padDeadzone: 0.15 },
+};
+export type Params = typeof params;

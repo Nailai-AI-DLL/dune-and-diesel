@@ -1,0 +1,74 @@
+import { idleCommand, idleDozerCommand, idleLoaderCommand, idleTruckCommand, type DozerCommand, type ExcavatorCommand, type LoaderCommand, type TruckCommand } from '../sim/command';
+
+/** 標準手把配置中用到的欄位。 */
+export interface PadSnapshot { axes: readonly number[]; buttons: readonly boolean[] }
+export const PAD = { Y: 3, LB: 4, VIEW: 8, MENU: 9, R3: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
+
+/** 本遊戲會用到的鍵;只攔截這些鍵的瀏覽器預設行為。 */
+export const GAME_KEYS = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyC', 'KeyH', 'KeyE', 'KeyR', 'KeyM', 'KeyP', 'KeyT', 'Space', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'ShiftLeft', 'ShiftRight',
+]);
+
+const clamp1 = (v: number) => Math.min(1, Math.max(-1, v));
+
+export function deadzone(v: number, dz: number): number {
+  const m = Math.abs(v);
+  return m <= dz ? 0 : Math.sign(v) * Math.min(1, (m - dz) / (1 - dz));
+}
+
+/** ISO 配置。左手:小臂+迴轉;右手:大臂+鏟斗。Shift / LB 讓左手改為行走。 */
+export function excavatorCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null, dz: number): ExcavatorCommand {
+  const axis = (pos: string, neg: string) => (keys.has(pos) ? 1 : 0) - (keys.has(neg) ? 1 : 0);
+  const cmd = idleCommand();
+  const left = (forward: number, turnLeft: number, driving: boolean) => {
+    if (driving) { cmd.drive += forward; cmd.turn += turnLeft; }
+    else { cmd.stick += forward; cmd.swing += turnLeft; }
+  };
+  const driving = keys.has('ShiftLeft') || keys.has('ShiftRight') || !!pad?.buttons[PAD.LB];
+  left(axis('KeyW', 'KeyS'), axis('KeyA', 'KeyD'), driving);
+  cmd.boom = axis('KeyK', 'KeyI');
+  cmd.bucket = axis('KeyJ', 'KeyL');
+  if (pad) {
+    const a = (i: number) => deadzone(pad.axes[i] ?? 0, dz);
+    left(-a(1), -a(0), driving);
+    cmd.boom += a(3);
+    cmd.bucket -= a(2);
+  }
+  for (const k of Object.keys(cmd) as (keyof ExcavatorCommand)[]) cmd[k] = clamp1(cmd[k]) || 0;
+  return cmd;
+}
+
+/** 卡車:左手開車,右手推拉控制車斗(往後拉為升起,與大臂抬起同向)。 */
+export function truckCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null, dz: number): TruckCommand {
+  const axis = (pos: string, neg: string) => (keys.has(pos) ? 1 : 0) - (keys.has(neg) ? 1 : 0);
+  const a = (i: number) => deadzone(pad?.axes[i] ?? 0, dz), cmd = idleTruckCommand();
+  cmd.drive = clamp1(axis('KeyW', 'KeyS') - a(1)) || 0;
+  cmd.steer = clamp1(axis('KeyA', 'KeyD') - a(0)) || 0;
+  cmd.bed = clamp1(axis('KeyK', 'KeyI') + a(3)) || 0;
+  return cmd;
+}
+
+/** 推土機:左手開車,右手推拉控制推土刀。 */
+export function dozerCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null, dz: number): DozerCommand {
+  const t = truckCommand(keys, pad, dz);
+  return { ...idleDozerCommand(), drive: t.drive, turn: t.steer, blade: t.bed };
+}
+/** 裝載機:左手開車,右手與挖土機相同,上下控制舉臂、左右控制鏟斗。 */
+export function loaderCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null, dz: number): LoaderCommand {
+  const t = truckCommand(keys, pad, dz), e = excavatorCommand(keys, pad, dz);
+  return { ...idleLoaderCommand(), drive: t.drive, steer: t.steer, arm: e.boom, tilt: e.bucket };
+}
+
+/** 長按計時:按滿指定秒數觸發一次,放開後才能再觸發。 */
+export class HoldTimer {
+  private held = 0;
+  private fired = false;
+  constructor(private seconds: number) {}
+  update(down: boolean, dt: number): boolean {
+    if (!down) { this.held = 0; this.fired = false; return false; }
+    this.held += dt;
+    if (this.fired || this.held < this.seconds) return false;
+    return (this.fired = true);
+  }
+  get progress() { return this.fired ? 0 : Math.min(1, this.held / this.seconds); }
+}

@@ -1,0 +1,29 @@
+/** 所有輸入裝置都轉成這組指令,每軸 -1..1。 */
+export interface ExcavatorCommand {
+  /** + 小臂伸出 */ stick: number;
+  /** + 車身左轉 */ swing: number;
+  /** + 大臂抬起 */ boom: number;
+  /** + 鏟斗捲入 */ bucket: number;
+  /** + 前進 */ drive: number;
+  /** + 履帶左轉 */ turn: number;
+}
+export interface TruckCommand {
+  /** + 前進 */ drive: number;
+  /** + 左轉 */ steer: number;
+  /** + 車斗升起 */ bed: number;
+  /** 無人駕駛時煞停 */ brake?: boolean;
+}
+export const idleTruckCommand = (): TruckCommand => ({ drive: 0, steer: 0, bed: 0 });
+export interface DozerCommand {
+  /** + 前進 */ drive: number; /** + 左轉 */ turn: number;
+  /** + 推土刀升起 */ blade: number;
+}
+export const idleDozerCommand = (): DozerCommand => ({ drive: 0, turn: 0, blade: 0 });
+export interface LoaderCommand {
+  /** + 前進 */ drive: number; /** + 左轉 */ steer: number;
+  /** + 舉臂 */ arm: number; /** + 鏟斗捲起 */ tilt: number;
+  brake?: boolean;
+}
+export const idleLoaderCommand = (): LoaderCommand => ({ drive: 0, steer: 0, arm: 0, tilt: 0 });
+export const idleCommand = (): ExcavatorCommand =>
+  ({ stick: 0, swing: 0, boom: 0, bucket: 0, drive: 0, turn: 0 });

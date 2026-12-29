@@ -1,0 +1,53 @@
+import type { Params } from '../config/params';
+import type { Pose, Vec3 } from './chassis';
+import type { DozerState } from './dozer';
+import { bucketCenter, type ExcavatorState } from './excavator';
+import { loaderSpheres, type LoaderState } from './loader';
+import { footprintPenetration, truckPenetration, type TruckState } from './truck';
+
+export interface Fleet { excavator: ExcavatorState; truck: TruckState; dozer: DozerState; loader: LoaderState }
+export type VehicleName = keyof Fleet;
+export const VEHICLES: readonly VehicleName[] = ['excavator', 'truck', 'dozer', 'loader'];
+
+interface Disc { x: number; z: number; radius: number; top: number }
+interface Ball { at: Vec3; radius: number }
+const FAR = -9;
+
+const spread = (s: Pose, cfg: { discs: readonly { r: number; w: number; radius: number }[]; bodyHeight: number }): Disc[] => {
+  const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
+  return cfg.discs.map(({ r, w, radius }) => ({ x: s.x + fx * r + fz * w, z: s.z + fz * r - fx * w, radius, top: s.y + cfg.bodyHeight }));
+};
+/** 車身以直立圓柱表示;卡車另用方框 */
+const discs = (name: Exclude<VehicleName, 'truck'>, f: Fleet, p: Params): Disc[] =>
+  name === 'excavator' ? [{ x: f.excavator.x, z: f.excavator.z, radius: p.excavator.clearRadius, top: f.excavator.y + p.excavator.bodyHeight }] : spread(f[name], p[name]);
+/** 可動的鏟斗以圓球表示 */
+const balls = (name: VehicleName, f: Fleet, p: Params): Ball[] =>
+  name === 'excavator' ? [{ at: bucketCenter(f.excavator, p.excavator), radius: p.excavator.bucketRadius }]
+    : name === 'loader' ? loaderSpheres(f.loader, p.loader).map((at) => ({ at, radius: p.loader.bucket.radius })) : [];
+
+const discDisc = (a: Disc[], b: Disc[]) => Math.max(...a.flatMap((i) => b.map((j) => i.radius + j.radius - Math.hypot(i.x - j.x, i.z - j.z))));
+const ballDisc = (a: Ball[], b: Disc[]) => Math.max(FAR, ...a.flatMap((i) => b.map((j) => {
+  const side = Math.hypot(i.at.x - j.x, i.at.z - j.z) - j.radius, up = i.at.y - j.top;
+  return i.radius - (Math.hypot(Math.max(side, 0), Math.max(up, 0)) + Math.min(Math.max(side, up), 0));
+})));
+const ballBall = (a: Ball[], b: Ball[]) => Math.max(FAR, ...a.flatMap((i) => b.map((j) => i.radius + j.radius - Math.hypot(i.at.x - j.at.x, i.at.y - j.at.y, i.at.z - j.at.z))));
+
+/** name 與其他每台機具互相侵入的深度(正值為重疊),項目數固定。 */
+export function fleetContacts(name: VehicleName, f: Fleet, p: Params): number[] {
+  const out: number[] = [], me = f[name];
+  for (const other of VEHICLES) {
+    if (other === name) continue;
+    const you = f[other];
+    if (Math.hypot(me.x - you.x, me.z - you.z) > 20) { out.push(FAR, FAR, FAR); continue; }
+    if (name === 'truck' || other === 'truck') {
+      const v = (name === 'truck' ? other : name) as Exclude<VehicleName, 'truck'>;
+      out.push(
+        Math.max(...discs(v, f, p).map((d) => footprintPenetration(f.truck, p.truck, d.x, d.z, d.radius))),
+        Math.max(FAR, ...balls(v, f, p).map((b) => truckPenetration(f.truck, p.truck, b.at, b.radius))), FAR);
+      continue;
+    }
+    const a = discs(name, f, p), b = discs(other, f, p), ba = balls(name, f, p), bb = balls(other, f, p);
+    out.push(discDisc(a, b), Math.max(ballDisc(ba, b), ballDisc(bb, a)), ballBall(ba, bb));
+  }
+  return out;
+}

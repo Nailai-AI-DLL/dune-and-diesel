@@ -1,0 +1,78 @@
+import type { Happening, Site, VehicleName } from '../sim/site';
+
+/** 目前的操作有多「用力」,供聲音與鏡頭震動使用。除速度外皆為 0–1。 */
+export interface Feel {
+  /** 挖土機引擎負載、液壓動作 */ load: number; hydraulics: number;
+  /** 切土、落到地面、落進車斗、坡面滑落 */ dig: number; land: number; bed: number; slide: number;
+  /** 履帶與卡車的速度(公尺/秒)、卡車油門 */ tracks: number; truckSpeed: number; throttle: number;
+  /** 車斗越空,落土聲越響 */ hollow: number;
+  /** 車斗升降 */ ram: number;
+  /** 推土機:引擎負載、履帶速度(公尺/秒) */ dozerLoad: number; dozerSpeed: number;
+  /** 裝載機:油門、車速 */ loaderThrottle: number; loaderSpeed: number;
+  /** 推土刀與裝載機手臂的液壓動作 */ tool: number;
+  /** 正在挖的土質:0 沙、1 土、2 碎石 */ coarse: number;
+  /** 鏡頭震動 */ shake: number;
+}
+export const quiet = (): Feel => ({
+  load: 0, hydraulics: 0, dig: 0, land: 0, bed: 0, slide: 0, tracks: 0, truckSpeed: 0, throttle: 0, hollow: 1, ram: 0,
+  dozerLoad: 0, dozerSpeed: 0, loaderThrottle: 0, loaderSpeed: 0, tool: 0, coarse: 1, shake: 0,
+});
+/** 各事件達到最大強度的流量(立方公尺/秒) */
+const FULL = { cut: 1.2, land: 2, bed: 2, slide: 4 } as const;
+const cap = (v: number) => Math.min(1, Math.max(0, v));
+
+/** 由模擬狀態與事件算出平滑的強度:上升快、消退慢。 */
+export class FeelMeter {
+  readonly now = quiet();
+  /** 切土、落地與滑落聲的位置:最近一次事件的土量加權中心 */
+  spots = { cut: { x: 0, y: 0, z: 0 }, land: { x: 0, y: 0, z: 0 }, slide: { x: 0, y: 0, z: 0 } };
+  private lastTruckSpeed = 0;
+
+  update(site: Site, happenings: readonly Happening[], active: VehicleName, dt: number): Feel {
+    const f = this.now;
+    if (dt <= 0) return f;
+    const { excavator: e, truck: t, dozer: d, loader: l, p } = site, sp = p.excavator.speed;
+    const sum = { cut: 0, land: 0, bed: 0, slide: 0 };
+    for (const h of happenings) sum[h.kind] += h.volume;
+    for (const k of ['cut', 'land', 'slide'] as const) {
+      if (sum[k] <= 0) continue;
+      const at = { x: 0, y: 0, z: 0 };
+      for (const h of happenings) if (h.kind === k) for (const a of ['x', 'y', 'z'] as const) at[a] += (h[a] * h.volume) / sum[k];
+      this.spots[k] = at;
+    }
+    const ease = (key: keyof Feel, goal: number, up: number, down: number) => { f[key] += (goal - f[key]) * (1 - Math.exp(-dt / (goal > f[key] ? up : down))); };
+    // 開根號讓小量也聽得見
+    const rate = (k: keyof typeof FULL) => Math.sqrt(cap(sum[k] / dt / FULL[k]));
+
+    if (sum.cut > 0) ease('coarse', happenings.reduce((v, h) => v + (h.kind === 'cut' ? (h.mix * h.volume) / sum.cut : 0), 0), 0.15, 0.15);
+    ease('dig', rate('cut'), 0.05, 0.18);
+    ease('land', rate('land'), 0.04, 0.25);
+    ease('bed', rate('bed'), 0.04, 0.2);
+    ease('slide', rate('slide'), 0.1, 0.4);
+    const joints = Math.max(...(['swing', 'boom', 'stick', 'bucket'] as const).map((j) => Math.abs(e.vel[j]) / sp[j]));
+    ease('hydraulics', cap(joints), 0.06, 0.12);
+    f.tracks = Math.max(Math.abs(e.vel.drive), (Math.abs(e.vel.turn) * p.excavator.trackGauge) / 2);
+    ease('load', cap(0.35 * f.hydraulics + 0.75 * f.dig * (active === 'excavator' ? 1.4 - e.ease : 0) + (0.5 * f.tracks) / sp.drive), 0.15, 0.4);
+    const speed = Math.abs(t.vel.drive), accel = (speed - this.lastTruckSpeed) / dt;
+    this.lastTruckSpeed = speed;
+    f.truckSpeed = speed;
+    f.ram = Math.abs(t.vel.bed) / p.truck.speed.bed;
+    ease('throttle', cap((accel > 0.2 ? 0.7 : 0) + (0.3 * speed) / p.truck.speed.drive + 0.5 * f.ram), 0.2, 0.4);
+    f.hollow = 1 - cap(t.load / (p.truck.bed.capacity * 0.6));
+    f.dozerSpeed = Math.max(Math.abs(d.vel.drive), Math.abs(d.vel.turn) * p.dozer.halfTrack);
+    const push = d.vel.drive > 0.05 ? cap(1.15 * (1 - d.ease)) : 0;
+    ease('dozerLoad', cap(0.35 * cap(f.dozerSpeed / p.dozer.speed.drive) + 0.8 * push), 0.2, 0.4);
+    f.loaderSpeed = Math.abs(l.vel.drive);
+    const crowd = active === 'loader' ? f.dig * (1.2 - l.ease) : 0;
+    const arms = Math.max(Math.abs(l.vel.arm) / p.loader.speed.arm, Math.abs(l.vel.tilt) / p.loader.speed.tilt);
+    ease('loaderThrottle', cap((0.4 * f.loaderSpeed) / p.loader.speed.drive + 0.3 * arms + 0.8 * crowd), 0.2, 0.4);
+    ease('tool', cap(Math.max(arms, Math.abs(d.vel.lift) / p.dozer.speed.lift)), 0.06, 0.12);
+    // 只有自己駕駛的機具會震到鏡頭
+    ease('shake', cap(active === 'dozer' ? 0.6 * push * f.dig + (0.25 * f.dozerSpeed) / p.dozer.speed.drive
+      : active === 'loader' ? 0.7 * crowd + (0.3 * f.loaderSpeed) / p.loader.speed.drive + 0.2 * f.bed
+      : active === 'excavator'
+      ? 0.7 * f.dig * (1.3 - e.ease) + 0.25 * f.bed + (0.2 * f.tracks) / sp.drive
+      : (0.35 * speed) / p.truck.speed.drive + 0.3 * f.bed + 0.15 * f.ram), 0.05, 0.2);
+    return f;
+  }
+}
