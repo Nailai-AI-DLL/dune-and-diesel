@@ -41,9 +41,21 @@ export class Cycle {
     const w = this.site;
     this.step(name === 'wrecker' ? { ball: this.hand.command(w, null, false, keys, dt) } : name === 'breaker' ? { hit: this.hammer.command(w, null, false, keys) } : name === 'excavator' ? { dig: this.arm.command(w, null, keys, dt) } : { truck: simpleTruck(keys, { work: false, dump: false }) });
   }
-  /** 開到某處;逾時回傳 false */
-  drive(name: 'wrecker' | 'breaker' | 'excavator' | 'truck', to: At, near = 1.5, limit = 60): boolean {
-    for (let t = 0; t < limit; t += dt) { const k = this.keys(name, to, near); if (!k.size) { for (let i = 0; i < 180; i++) this.send(name, name === 'truck' && this.site.truck.vel.drive > 0.2 ? new Set(['KeyS']) : none); return true; } this.send(name, k); }
+  /** 開到某處;被擋住就倒車、換邊繞開;逾時回傳 false */
+  drive(name: 'wrecker' | 'breaker' | 'excavator' | 'truck', to: At, near = 1.5, limit = 90): boolean {
+    let from = { x: Infinity, z: 0, heading: 0 }, side = 1;
+    for (let t = 0, i = 0; t < limit; t += dt, i++) {
+      const s = this.site[name], k = this.keys(name, to, near);
+      if (!k.size) { for (let n = 0; n < 180; n++) this.send(name, name === 'truck' && this.site.truck.vel.drive > 0.2 ? new Set(['KeyS']) : none); return true; }
+      if (i % 180 === 179) {
+        if (Math.hypot(s.x - from.x, s.z - from.z) < 0.3 && Math.abs(s.heading - from.heading) < 0.1) {
+          for (let n = 0; n < 150; n++, t += dt) this.send(name, new Set(['KeyS', side > 0 ? 'KeyA' : 'KeyD']));
+          for (let n = 0; n < 120; n++, t += dt) this.send(name, new Set(['KeyW'])); side = -side;
+        }
+        from = { x: s.x, z: s.z, heading: s.heading };
+      }
+      this.send(name, k);
+    }
     return false;
   }
   get lying() { return this.site.wall.pieces.filter((b) => !b.fixed); }

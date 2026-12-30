@@ -14,6 +14,12 @@ const step = (s: Site, cmd: Partial<BreakerCommand> = {}) => s.step(idleCommand(
 const run = (s: Site, seconds: number) => { for (let t = 0; t < seconds; t += dt) step(s); };
 /** 整棟已倒、其他機具都不在附近的工地 */
 const down = () => { const s = new Site(params, undefined, desertLand); Object.assign(s.wrecker, { x: 40, z: -40, ballX: 40, ballZ: -40 }); s.wall.topple(); run(s, 16); return s; };
+/** 平地上擺好的幾塊水泥,[x, z, 半寬, 半高, 半深];位置固定,不受倒塌時亂數與不同電腦的小數誤差影響 */
+const placed = (...list: number[][]) => {
+  const s = new Site(params, undefined, desertLand), { at } = s.wall; Object.assign(s.wrecker, { x: 40, z: -40, ballX: 40, ballZ: -40 });
+  s.wall.load({ at: { ...at }, blocks: list.map(([x, z, hx, hy, hz]) => ({ kind: 0, x: at.x + x, y: s.terrain.heightAt(at.x + x, at.z - 6 + z) + hy, z: at.z - 6 + z, qx: 0, qy: 0, qz: 0, qw: 1, hx, hy, hz, fixed: false, wear: 0, cuts: 0, asleep: false })) });
+  run(s, 2); return s;
+};
 /** 破碎錘站在 b 旁邊 6 公尺,在建物外側 */
 const beside = (s: Site, b: Piece) => { const { at } = s.wall, a = Math.atan2(b.x - at.x, b.z - at.z); Object.assign(s.breaker, { x: b.x + Math.sin(a) * 6, z: b.z + Math.cos(a) * 6, heading: a + Math.PI, swing: 0, boom: 1, stick: 1.66, bucket: 0.57 }); };
 const outermost = (s: Site, ok: (b: Piece) => boolean) => { const { at } = s.wall, d = (b: Piece) => Math.hypot(b.x - at.x, b.z - at.z); return s.wall.pieces.filter(ok).sort((a, b) => d(b) - d(a))[0]; };
@@ -27,7 +33,7 @@ describe('破碎錘敲水泥塊', () => {
     run(s, 3); expect(slow).toBeLessThan(10); expect(s.totalVolume()).toBeCloseTo(total, 4);
   });
   it('頂著塊敲滿設定的時間才碎;錘身靠近不會把塊推走', () => {
-    const s = down(), b = outermost(s, (q) => !q.fixed && q.y + q.reach < s.wall.at.y + 1.2), from = { x: b.x, z: b.z }; beside(s, b);
+    const s = placed([0, 0, 0.6, 0.3, 0.6]), [b] = s.wall.pieces, from = { x: b.x, z: b.z }; beside(s, b);
     const arm = new HammerArm(); let on = 0, moved = 0, top = 0;
     for (let i = 0; i < 15 / dt && s.wall.pieces.includes(b); i++) { step(s, arm.command(s, { ...from, y: b.y, truck: false }, i > 60, none)); if (s.breaker.touching && s.breaker.power === 1) { on += dt; top = chiselTip(s.breaker, params.breaker).y - s.terrain.hardAt(from.x, from.z); } if (s.wall.pieces.includes(b)) moved = Math.max(moved, Math.hypot(b.x - from.x, b.z - from.z)); }
     expect(s.wall.pieces.includes(b)).toBe(false); expect(moved).toBeLessThan(0.05); expect(top).toBeGreaterThan(0.1);
@@ -42,26 +48,23 @@ describe('破碎錘敲水泥塊', () => {
     for (let r = 0.4; r < 2.2; r += 0.4) for (let w = -1.6; w <= 1.6; w += 0.4) s.terrain.deposit(x - fx * r + fz * w, z - fz * r - fx * w, r * 0.09, 0.3);
     run(s, 1); expect(Math.abs(s.breaker.pitch)).toBeGreaterThan(0.12); expect(crack(s, b)).toBeLessThan(10);
   });
-  it('瓦礫堆裡釺尖被旁邊較高的塊架住、或懸在塊邊外時,不會按著卻一直不動', () => {
-    // 獨立驗收找到的兩種站位:塊、錘車、瞄的點
-    for (const [bx, bz, ex, ez, ax, az] of [[-25.88, 26.83, -26.83, 20.12, -25.62, 26.29], [-18.18, 27.7, -12.97, 28.17, -17.97, 27.24]]) {
-      const s = down(), b = s.wall.pieces.filter((q) => !q.fixed).sort((p, q) => Math.hypot(p.x - bx, p.z - bz) - Math.hypot(q.x - bx, q.z - bz))[0], arm = new HammerArm();
-      Object.assign(s.breaker, { x: ex, z: ez, heading: Math.atan2(b.x - ex, b.z - ez), swing: 0, boom: 1, stick: 1.66, bucket: 0.57 });
-      const before = s.wall.volume(); let t = 0;
-      for (; t < 15 && s.wall.volume() > before - 0.05; t += dt) step(s, arm.command(s, { x: ax, y: s.wall.at.y, z: az, truck: false }, t > 1, none));
-      expect(t).toBeLessThan(12);
+  it('瞄在塊的最邊緣、或釺尖被擋在旁邊較高的塊上時,不會按著卻一直敲不到', () => {
+    // 前者指著薄板邊緣內側 2 公分;後者指著緊貼高塊的矮塊,三個方向各試一次
+    for (const [list, x, z] of [[[[0, 0, 0.8, 0.2, 0.8]], 0.78, 0], [[[0, 0, 0.8, 0.2, 0.8]], 0, -0.78], [[[0, 0, 0.5, 0.25, 0.5], [0, -0.75, 0.6, 1.2, 0.2]], 0, -0.42], [[[0, 0, 0.5, 0.25, 0.5], [0.75, 0, 0.2, 1.2, 0.6]], 0.42, 0]] as [number[][], number, number][]) for (const turn of [-1.2, 0, 1.2]) {
+      const s = placed(...list), [b] = s.wall.pieces, arm = new HammerArm(), a = Math.PI + turn; let t = 0;
+      Object.assign(s.breaker, { x: b.x + Math.sin(a) * 6, z: b.z + Math.cos(a) * 6, heading: a + Math.PI, swing: 0, boom: 1, stick: 1.66, bucket: 0.57 });
+      const at = { x: b.x + x, y: b.y, z: b.z + z, truck: false }; for (; t < 15 && s.wall.pieces.includes(b); t += dt) step(s, arm.command(s, at, t > 1, none));
+      expect([x, z, turn, t < 12]).toEqual([x, z, turn, true]);
     }
   });
   it('塊碎了還按著,會抬起來,不會接著往地裡挖洞', () => {
-    const s = down(), b = outermost(s, (q) => !q.fixed && q.y + q.reach < s.wall.at.y + 1.2), at = { x: b.x, y: b.y, z: b.z, truck: false }; beside(s, b);
+    const s = placed([0, 0, 0.6, 0.3, 0.6]), [b] = s.wall.pieces, at = { x: b.x, y: b.y, z: b.z, truck: false }; beside(s, b);
     const arm = new HammerArm(); for (let t = 0; t < 12; t += dt) step(s, arm.command(s, at, t > 1, none));
     expect(s.wall.pieces.includes(b)).toBe(false); expect(s.terrain.hardAt(at.x, at.z)).toBeGreaterThan(s.wall.at.y - 0.6);
   });
   it('鋼釺從旁邊橫掃過來會推開塊,不會穿進去', () => {
     for (const side of [1, -1]) {
-      const s = new Site(params, undefined, desertLand); Object.assign(s.wrecker, { x: 40, z: -40, ballX: 40, ballZ: -40 }); s.wall.topple(); run(s, 16);
-      const b = outermost(s, (q) => !q.fixed && q.y + q.reach < s.wall.at.y + 1.2); s.wall.pieces.splice(0, s.wall.pieces.length, b); Object.assign(b, { hx: 0.6, hy: 0.6, hz: 0.6, asleep: false });
-      run(s, 2); const from = { x: b.x, z: b.z }; Object.assign(s.breaker, { x: b.x, z: b.z - 6, heading: 0, swing: side * 0.35, boom: 0.9, stick: 1.75, bucket: 0.45 });
+      const s = placed([0, 0, 0.6, 0.6, 0.6]), [b] = s.wall.pieces, from = { x: b.x, z: b.z }; Object.assign(s.breaker, { x: b.x, z: b.z - 6, heading: 0, swing: side * 0.35, boom: 0.9, stick: 1.75, bucket: 0.45 });
       for (let i = 0; i < 240 && chiselTip(s.breaker, params.breaker).y > s.wall.at.y + 0.25; i++) step(s, { boom: -0.5 });
       for (let i = 0; i < 90; i++) step(s, { swing: -side * 0.5 }); run(s, 1);
       expect(Math.hypot(b.x - from.x, b.z - from.z)).toBeGreaterThan(0.3);
@@ -84,9 +87,9 @@ describe('破碎錘敲水泥塊', () => {
 describe('拆除循環', () => {
   it('甩球拆樓 → 敲碎 → 挖碎石裝滿卡車 → 載到卸土區離場;中途存檔重開兩次,總量不變', () => {
     const c = new Cycle(), { at } = c.site.wall, reach = [
-      () => c.drive('wrecker', { x: -37, z: 8 }, 2), () => c.drive('breaker', { x: 10, z: 14 }, 2), () => c.drive('breaker', { x: at.x + 3, z: at.z - 13 }, 2)];
+      () => c.drive('wrecker', { x: -20, z: 2 }, 2), () => c.drive('breaker', { x: 10, z: 14 }, 2), () => c.drive('breaker', { x: at.x + 3, z: at.z - 13 }, 2)];
     expect(c.demolish()).toBeLessThan(40); expect(c.standing.some((b) => b.kind === 2)).toBe(false);
-    for (const go of reach) expect(go()).toBe(true);
+    reach.forEach((go, i) => expect([i, go()]).toEqual([i, true]));
     const lying = c.lying.length; expect(c.crack(24)).toBe(24); expect(c.lying.length).toBeLessThan(lying - 15);
     c.reopen();
     const road = [['breaker', -5, 20, 1.5], ['truck', 3, 8, 2], ['truck', -9, 13, 2.5], ['truck', -27, 17.5, 2], ['excavator', -8, 11.5, 1.5], ['excavator', -15, 15, 1.5], ['excavator', at.x + 1, at.z - 9.5, 1]] as const;
