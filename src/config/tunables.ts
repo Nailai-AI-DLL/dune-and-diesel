@@ -55,7 +55,7 @@ export const TUNABLES: TunableGroup[] = [
   ] },
   { name: '破碎錘', items: [
     t('breaker.hammer.rate', '每秒敲擊次數', 3, 14, 1), t('breaker.hammer.rock', '敲碎岩石的時間', 0.3, 5, 0.1, '秒'),
-    t('breaker.hammer.radius', '敲碎的半徑', 0.5, 1.6, 0.1, 'm'), t('breaker.hammer.depth', '敲碎的深度', 10, 100, 5, 'cm', 100),
+    t('breaker.hammer.concrete', '敲碎水泥塊的時間', 0.2, 5, 0.1, '秒'), t('breaker.hammer.radius', '敲碎的半徑', 0.5, 1.6, 0.1, 'm'), t('breaker.hammer.depth', '敲碎的深度', 10, 100, 5, 'cm', 100),
     t('breaker.speed.swing', '車身迴轉', 15, 120, 1, '°/秒', rad), t('breaker.speed.boom', '大臂', 10, 60, 1, '°/秒', rad),
     t('breaker.speed.stick', '小臂', 10, 80, 1, '°/秒', rad), t('breaker.speed.bucket', '破碎錘角度', 20, 140, 1, '°/秒', rad),
   ] },
@@ -64,6 +64,13 @@ export const TUNABLES: TunableGroup[] = [
     t('crane.speed.extend', '吊臂伸縮', 0.5, 4, 0.1, 'm/秒'), t('crane.speed.rope', '吊鉤升降', 0.5, 4, 0.1, 'm/秒'),
     t('crane.ramp.slow', '起步與停止', 0.2, 2, 0.1, '秒'), t('crane.hook.damp', '晃動消退', 0.1, 4, 0.1),
     t('crane.speed.drive', '最高速度', 5, 30, 1, 'km/h', 3.6), t('crane.speed.carry', '吊著時的速度', 2, 20, 1, 'km/h', 3.6),
+  ] },
+  { name: '破壞球', items: [
+    t('wrecker.speed.swing', '車身迴轉', 8, 60, 1, '°/秒', rad), t('wrecker.speed.boom', '吊臂起伏', 4, 30, 1, '°/秒', rad),
+    t('wrecker.speed.rope', '鋼球升降', 0.5, 5, 0.1, 'm/秒'), t('wrecker.speed.pull', '拉回鋼球', 0.5, 6, 0.1, 'm/秒'),
+    t('wrecker.ramp.slew', '起步與停止', 0.2, 2, 0.1, '秒'), t('wrecker.ball.damp', '擺動消退', 0, 1, 0.02), t('wrecker.ball.mass', '鋼球重量', 1, 8, 0.2, '噸', 0.001),
+    t('wall.strength.panel', '牆板強度', 0.5, 6, 0.1, 'm/秒'), t('wall.strength.beam', '樑的強度', 0.5, 8, 0.1, 'm/秒'), t('wall.strength.column', '柱的強度', 0.5, 8, 0.1, 'm/秒'), t('wall.strength.slab', '樓板強度', 0.5, 6, 0.1, 'm/秒'), t('wall.brace', '剩幾根柱就倒', 0, 11, 1), t('wall.fall', '掉落砸壞力道', 0, 3, 0.1),
+    t('wrecker.speed.drive', '行走速度', 1, 10, 0.5, 'km/h', 3.6),
   ] },
   { name: '鏡頭與畫面', items: [
     t('camera.follow', '鏡頭跟隨', 0.5, 8, 0.1), t('feel.shake', '鏡頭微震', 0, 200, 5, '%', 100), t('feel.dust', '塵土量', 0, 200, 5, '%', 100), t('feel.glass', '玻璃髒污', 0, 200, 5, '%', 100),

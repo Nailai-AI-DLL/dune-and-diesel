@@ -113,7 +113,7 @@ try {
 
   // 灑水車:真的按鍵操作,放開右手維持灑水;換車、回首頁都會停
   const wet = '__game.site.terrain.wet.filter((v)=>v>__game.site.terrain.dried+.3).length', tap = async (code, ms = 100) => { await key('keydown', code); await sleep(ms); await key('keyup', code); };
-  await tap('KeyE'); await sleep(300); check('灑水車的下一台是破碎錘', await p.run(`__game.active==='breaker'`)); await tap('KeyE'); await sleep(300); check('破碎錘的下一台是吊車', await p.run(`__game.active==='crane'`)); await tap('KeyE'); await sleep(300); check('吊車的下一台回到挖土機', await p.run(`__game.active==='excavator'`));
+  await tap('KeyE'); await sleep(300); check('灑水車的下一台是破碎錘', await p.run(`__game.active==='breaker'`)); await tap('KeyE'); await sleep(300); check('破碎錘的下一台是吊車', await p.run(`__game.active==='crane'`)); await tap('KeyE'); await sleep(300); check('吊車的下一台是破壞球', await p.run(`__game.active==='wrecker'`)); await tap('KeyE'); await sleep(300); check('破壞球的下一台回到挖土機', await p.run(`__game.active==='excavator'`));
   await tap('Digit7'); await sleep(300); await tap('KeyI', 150); await tap('KeyW', 3000);
   check('7 換到灑水車,I 灑水、W 前進會灑濕地面', await p.run(`__game.active==='tanker'&&__game.site.tanker.spraying&&__game.site.tanker.travel>3&&__game.feel.now.spray===1&&${wet}>300`), `${await p.run(wet)} 格`); await picture('tanker');
   await tap('KeyK', 150); await sleep(900); check('K 停止灑水', await p.run('__game.site.tanker.flow===0'));
@@ -132,6 +132,20 @@ try {
   await p.run(`__game.menu.host.play('breaker')`); await sleep(400); await key('keydown', 'Space'); await sleep(500); const going = await p.run('__game.site.breaker.power'); await tap('KeyE'); await sleep(600); check('敲擊中換車,自動停止', going === 1 && await p.run(`__game.active==='crane'&&__game.site.breaker.power===0`)); await key('keyup', 'Space');
   await p.run('__game.menu.host.change({simple:true})'); await p.run(`__game.menu.host.play('breaker')`); await sleep(900); const was = await p.run('__game.site.breaker.strokes'), point = (type, buttons) => p.run(`document.querySelector('canvas').dispatchEvent(new PointerEvent('${type}',{button:0,buttons:${buttons},pointerId:1,clientX:innerWidth*.5,clientY:innerHeight*.62,bubbles:true}))`); await point('pointermove', 0); await sleep(2500); const spot = await p.run('__game.site.breaker.strokes'); await point('pointerdown', 1); await sleep(5000); const beat = await p.run('__game.site.breaker.strokes'); await picture('breaker-mouse'); await point('pointerup', 0); await sleep(1200);
   check('滑鼠模式按住左鍵敲擊,放開停止並抬起', spot === was && beat > was + 5 && await p.run('__game.site.breaker.power===0'), `${(beat - was).toFixed(0)} 下`); await p.run('__game.menu.host.change({simple:false})');
+
+  // 破壞球:0 換過去,按住空白鍵拉回、放開撞牆;坐進駕駛艙;滑鼠指著牆按住再放開
+  {
+  const standing = '__game.site.wall.pieces.filter((b)=>b.fixed).length', back = `(()=>{const s=__game.site.wrecker,P=__game.tuning.target.wrecker,r=P.boomPivot.r+Math.cos(s.boom)*P.boomLength,h=s.heading+s.swing;return Math.hypot(s.ballX-s.x-Math.sin(h)*r,s.ballZ-s.z-Math.cos(h)*r)})()`;
+  await tap('Digit0'); await sleep(300); const whole = await p.run(standing); check('0 換到破壞球,場上有建物', await p.run(`__game.active==='wrecker'`) && whole === 190, `${whole} 塊`);
+  await key('keydown', 'Space'); await sleep(3000); const drawn = await p.run(back); await picture('wrecker-pull'); await key('keyup', 'Space'); await sleep(1700); await picture('wrecker'); await sleep(1500); const hit = await p.run(standing);
+  check('按住空白鍵把球拉回,放開就盪出去撞破牆', drawn > 3 && hit < whole, `拉開 ${drawn.toFixed(1)} 公尺,站著的 ${whole} → ${hit} 塊`);
+  await key('keydown', 'ShiftLeft'); const from = await p.run('__game.site.wrecker.z'); await tap('KeyS', 1500); await key('keyup', 'ShiftLeft'); check('Shift+S 後退', await p.run('__game.site.wrecker.z') < from - 1);
+  await p.run('__game.menu.host.home()'); await sleep(400); await p.run('__game.menu.host.change({simple:true})'); await p.run(`__game.menu.host.play('wrecker')`); await sleep(1200);
+  const [mx, my] = await p.run(`(()=>{const w=__game.site.wall,b=w.pieces.filter((o)=>o.fixed&&o.kind===0).sort((a,c)=>Math.abs(a.y-3)-Math.abs(c.y-3))[0],c=__game.rig.camera,v=c.position.clone().set(b.x,b.y,b.z).project(c);return[(v.x+1)/2*innerWidth,(1-v.y)/2*innerHeight]})()`);
+  const hand = (type, buttons) => p.run(`document.querySelector('canvas').dispatchEvent(new PointerEvent('${type}',{button:0,buttons:${buttons},pointerId:1,clientX:${mx},clientY:${my},bubbles:true}))`), left = await p.run(standing);
+  await hand('pointermove', 0); await sleep(3500); await hand('pointerdown', 1); await sleep(3000); const pulled = await p.run(back); await hand('pointerup', 0); await sleep(3500); await picture('wrecker-mouse');
+  check('滑鼠模式指著牆,按住拉回、放開撞過去', pulled > 2 && await p.run(standing) < left, `拉開 ${pulled.toFixed(1)} 公尺,${left} → ${await p.run(standing)} 塊`); await p.run('__game.menu.host.change({simple:false})');
+  }
 
   // 吊車:伸到水管堆上方,空白鍵掛上、吊起、轉走、放下;沒東西可掛時說明原因;滑鼠點一下自動吊起、再點一下放下
   {

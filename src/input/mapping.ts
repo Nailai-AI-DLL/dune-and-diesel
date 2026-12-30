@@ -1,4 +1,4 @@
-import { idleBreakerCommand, idleCommand, idleCraneCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand, type BreakerCommand, type CraneCommand, type DozerCommand, type ExcavatorCommand, type GraderCommand, type LoaderCommand, type RollerCommand, type TankerCommand, type TruckCommand } from '../sim/command';
+import { idleBreakerCommand, idleCommand, idleCraneCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand, idleWreckerCommand, type BreakerCommand, type CraneCommand, type DozerCommand, type ExcavatorCommand, type GraderCommand, type LoaderCommand, type RollerCommand, type TankerCommand, type TruckCommand, type WreckerCommand } from '../sim/command';
 
 /** 標準手把配置中用到的欄位。 */
 export interface PadSnapshot { axes: readonly number[]; buttons: readonly boolean[] }
@@ -6,7 +6,7 @@ export const PAD = { Y: 3, LB: 4, RB: 5, RT: 7, VIEW: 8, MENU: 9, R3: 11, UP: 12
 
 /** 本遊戲會用到的鍵;只攔截這些鍵的瀏覽器預設行為。 */
 export const GAME_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyC', 'KeyH', 'KeyE', 'KeyR', 'KeyM', 'KeyP', 'KeyT', 'Space', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'ShiftLeft', 'ShiftRight',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyI', 'KeyJ', 'KeyK', 'KeyL', 'KeyC', 'KeyH', 'KeyE', 'KeyR', 'KeyM', 'KeyP', 'KeyT', 'Space', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'ShiftLeft', 'ShiftRight',
 ]);
 
 const clamp1 = (v: number) => Math.min(1, Math.max(-1, v));
@@ -49,6 +49,14 @@ export function craneCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null,
   const driving = keys.has('ShiftLeft') || keys.has('ShiftRight') || !!pad?.buttons[PAD.LB], cmd = { ...idleCraneCommand(), hoist: t.bed };
   if (driving) Object.assign(cmd, { drive: t.drive, steer: t.steer, spin: side }); else Object.assign(cmd, { extend: t.drive, swing: t.steer, boom: side });
   return { ...cmd, brake: !cmd.drive };
+}
+
+/** 破壞球。左手:迴轉,往後拉為收拉索;右手:鋼球升降+吊臂起伏。空白鍵(手把 RT)也是收拉索,放開就盪出去。Shift / LB 讓左手改為行走。 */
+export function wreckerCommand(keys: ReadonlySet<string>, pad: PadSnapshot | null, dz: number): WreckerCommand {
+  const t = truckCommand(keys, pad, dz), e = excavatorCommand(keys, null, dz), driving = keys.has('ShiftLeft') || keys.has('ShiftRight') || !!pad?.buttons[PAD.LB];
+  const cmd = { ...idleWreckerCommand(), hoist: t.bed, boom: clamp1(e.bucket - deadzone(pad?.axes[2] ?? 0, dz)) || 0, pull: keys.has('Space') || pad?.buttons[PAD.RT] ? 1 : 0 };
+  if (driving) Object.assign(cmd, { drive: t.drive, turn: t.steer }); else Object.assign(cmd, { swing: t.steer, pull: Math.max(cmd.pull, -t.drive) });
+  return cmd;
 }
 
 /** 卡車:左手開車,右手推拉控制車斗(往後拉為升起,與大臂抬起同向)。 */

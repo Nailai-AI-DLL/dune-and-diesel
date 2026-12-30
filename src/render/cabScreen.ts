@@ -46,6 +46,14 @@ export const cranePicture = (pivot: Joint, tip: Joint, hook: Joint, load: number
   c.fillStyle = '#ff8a4d'; c.beginPath(); c.arc(X(hook.r), Y(hook.y), 4.5, 0, 7); c.fill();
   if (load > 0) { c.beginPath(); c.moveTo(X(hook.r), Y(hook.y)); c.lineTo(X(hook.r - load), Y(hook.y - 1.5)); c.lineTo(X(hook.r + load), Y(hook.y - 1.5)); c.closePath(); c.stroke(); c.fillStyle = '#7fd0ff'; c.fillRect(X(hook.r - load - 0.8), Y(hook.y - 1.5), (load + 0.8) * 2 * 9.4, 6); }
 });
+/** 破壞球:吊臂、鋼索與盪動中的球 */
+export const wreckerPicture = (pivot: Joint, tip: Joint, ball: Joint, radius: number) => (c: Ctx) => sketch(c, 11, 46, 226, (X, Y, poly) => {
+  poly([{ r: -2.4, y: 0.1 }, { r: -2.6, y: 0.5 }, { r: -2.4, y: 1 }, { r: 2.4, y: 1 }, { r: 2.6, y: 0.5 }, { r: 2.4, y: 0.1 }], DARK);
+  poly([{ r: -2.9, y: 1.2 }, { r: -2.9, y: 2.6 }, { r: 0.2, y: 2.6 }, { r: 0.2, y: 3 }, { r: 1.5, y: 3 }, { r: 1.6, y: 1.2 }], BODY);
+  line(c, X, Y, [pivot, tip]);
+  c.strokeStyle = '#d9e6da'; c.lineWidth = 2; c.beginPath(); c.moveTo(X(tip.r), Y(tip.y)); c.lineTo(X(ball.r), Y(ball.y)); c.stroke();
+  c.fillStyle = '#ff8a4d'; c.beginPath(); c.arc(X(ball.r), Y(ball.y), radius * 11, 0, 7); c.fill();
+});
 /** 卡車:車斗依實際角度升起,土面高度依載量 */
 export const truckPicture = (hinge: Joint, length: number, wall: number, bed: number, fill: number) => (c: Ctx) => sketch(c, 26, 123, 232, (_X, _Y, poly, wheel) => {
   poly([{ r: -3.2, y: 0.8 }, { r: -3.2, y: 1.1 }, { r: 3.8, y: 1.1 }, { r: 3.8, y: 0.8 }], DARK);

@@ -22,6 +22,7 @@ export class TrackLayer {
     this.contacts = {
       excavator: pair(0, p.excavator.trackGauge / 2, 0.6, false),
       breaker: pair(0, p.breaker.trackGauge / 2, 0.6, false),
+      wrecker: pair(0, p.wrecker.halfTrack, p.wrecker.shoe, false),
       dozer: pair(0, p.dozer.halfTrack, p.dozer.shoe, false),
       truck: [...pair(p.truck.rearAxle + p.truck.wheelbase, p.truck.halfTrack, 0.34, true), ...pair(p.truck.rearAxle - 0.58, p.truck.halfTrack, 0.56, true)],
       tanker: [...pair(p.tanker.rearAxle + p.tanker.wheelbase, p.tanker.halfTrack, 0.34, true), ...pair(p.tanker.rearAxle - 0.58, p.tanker.halfTrack, 0.56, true)],

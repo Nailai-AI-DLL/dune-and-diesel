@@ -3,11 +3,16 @@ import { Preferences } from '../src/config/settings';
 import { TUNABLES } from '../src/config/tunables';
 import { isLang, lang, LANGS, onLang, setLang, t, tuneText, unitText } from '../src/i18n';
 import { TEXT, TUNE_TEXT } from '../src/i18n/text';
+import { VEHICLES } from '../src/sim/collide';
 
 const rows = [...Object.entries(TEXT), ...Object.entries(TUNE_TEXT)] as [string, readonly string[]][];
 afterEach(() => setLang('en'));
 
 describe('多語系', () => {
+  it('換車提示涵蓋每一台的數字鍵', () => {
+    const last = VEHICLES.length >= 10 ? ['1', '9', '0'] : ['1', String(VEHICLES.length)];
+    for (const key of ['share.switch', 'share.switchEasy'] as const) for (const text of TEXT[key]) for (const k of last) expect(text).toContain(`<kbd>${k}</kbd>`);
+  });
   it('每一句都有五種語言,標籤、按鍵與代入的位置一致', () => {
     for (const [key, row] of rows) {
       expect(row, key).toHaveLength(LANGS.length);

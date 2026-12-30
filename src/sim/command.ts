@@ -54,5 +54,12 @@ export interface CraneCommand {
   /** + 吊物左轉 */ spin: number; /** 1 為掛上或放開,只送一步 */ hook: number;
   brake?: boolean;
 }
+/** 破壞球 */
+export interface WreckerCommand {
+  /** + 前進 */ drive: number; /** + 履帶左轉 */ turn: number;
+  /** + 上車身左轉 */ swing: number; /** + 吊臂抬起 */ boom: number; /** + 鋼球上升 */ hoist: number;
+  /** 0–1,用拉索把球往車身拉;放開就盪出去 */ pull: number;
+}
+export const idleWreckerCommand = (): WreckerCommand => ({ drive: 0, turn: 0, swing: 0, boom: 0, hoist: 0, pull: 0 });
 export const idleCraneCommand = (): CraneCommand => ({ drive: 0, steer: 0, swing: 0, extend: 0, boom: 0, hoist: 0, spin: 0, hook: 0 });
 export const idleBreakerCommand = (): BreakerCommand => ({ ...idleCommand(), hit: 0 });

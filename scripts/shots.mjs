@@ -31,9 +31,13 @@ const zoom = (from, to, fov = 20) => `g.rig.update=()=>{const c=g.rig.camera;c.p
 const near = (machine, from, to) => `${machine === 'truck' ? '' : `g.site.truck.x=${machine === 'grader' ? 40 : 20};`}g.rig.update=()=>{const t=g.site.${machine},c=g.rig.camera;c.position.set(t.x+${from[0]},t.y+${from[1]},t.z+${from[2]});c.lookAt(t.x+${to[0]},t.y+${to[1]},t.z+${to[2]})};`;
 const STILL = '{stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0},1/60,undefined,undefined,undefined,undefined,undefined';
 // 破碎錘:開到露頭上敲一段時間。steps 為敲的步數,each 為每敲幾步換一次方向
+// 拆除循環:整棟倒下後,破碎錘在正面敲外側的塊;敲碎 n 塊,留最後一塊敲到一半
+const CRACK = (n) => `{g.menu.host.play('breaker');const w=g.site.wall,{at}=w,b=g.site.breaker,I={stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0,hit:0},go=(c,k)=>{for(let i=0;i<k;i++)g.site.step(${STILL},undefined,{...I,...c})};Object.assign(g.site.wrecker,{x:-37,z:8});w.topple();go({},900);let d=0;while(d<=${n}){const t=w.pieces.filter(q=>!q.fixed&&q.y+q.reach<at.y+1.6&&q.x>at.x-4&&q.x<at.x+5).sort((p,q)=>p.z-q.z)[0];if(!t)break;Object.assign(b,{x:t.x,z:t.z-6.2,heading:0,swing:0,boom:.9,stick:1.75,bucket:.45});go({},20);const m=g.hammerArm;m.reset();for(let i=0;i<600&&w.pieces.includes(t);i++){g.site.step(${STILL},undefined,m.command(g.site,{x:t.x,y:t.y,z:t.z,truck:false},i>50,new Set()));if(d===${n}&&b.crack>.6)break}d++}}`;
 const ROCK = (steps, more = '') => `{g.menu.host.play('breaker');const s=Object.assign(g.site.breaker,{x:14,z:10,heading:.96}),I={stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0,hit:0},go=(c,n)=>{for(let i=0;i<n;i++)g.site.step(${STILL},undefined,{...I,...c})};go({drive:1},230);go({},30);for(let k=0;k<${steps};k++){go({hit:1},105);if(k<${steps}-1){go({boom:1},22);go({swing:k%2?.0:-1,stick:k%2?1:0},24);go({boom:-1},14)}}go({hit:1},40);${more}}`;
 // 吊車:直接擺好吊臂並掛上第 i 件;more 為再迴轉、伸長的程度
 const LIFT = (i, more) => `{g.menu.host.play('crane');const s=g.site.crane,c=g.site.yard.items[${i}],go=(o,n)=>{for(let k=0;k<n;k++)g.site.step(${STILL},undefined,undefined,{drive:0,steer:0,swing:0,extend:0,boom:0,hoist:0,spin:0,hook:0,brake:true,...o})};Object.assign(c,{x:1.5,z:-10,heading:1.57,y:2.1});g.site.yard.load(g.site.yard.items);const T=s.heading;const r=11.6;s.boom=Math.acos(8.6/r);s.extend=r;s.rope=9.4;s.hookX=1.5;s.hookZ=-10;s.hookY=3.4;s.held=${i};s.sling=1.1;go({hoist:1},90);${more ? `go({swing:.8},${more * 60});go({extend:1},${more * 60});go({},400)` : 'go({},300)'}}`;
+// 破壞球:依序拉、放鋼球,times 次;每次換一點方向
+const BALL = (moves, times = 1) => `{g.menu.host.play('wrecker');for(let k=0;k<${times};k++)for(const [pull,n] of ${JSON.stringify(moves)})for(let i=0;i<n;i++)g.site.step(${STILL},undefined,undefined,undefined,{drive:0,turn:0,swing:${times > 1 ? '(k%2?.5:-.5)' : 0},boom:0,hoist:k?.3:0,pull});}`;
 const WATER = (steps) => `{g.menu.host.play('tanker');const s=g.site.tanker;Object.assign(s,{x:1,z:-13,heading:0,spraying:true,flow:1});g.site.excavator.x=-9;g.site.loader.x=-20;for(let i=0;i<${steps};i++)g.site.step(${STILL},{drive:.55,steer:0,spray:1});}`;
 const DRY = (gone) => WATER(330) + `g.site.tanker.spraying=false;g.site.terrain.dried+=${gone};` + zoom([8, 7, -18], [0, 0, -8], 50);
 const CLOSE = {
@@ -60,6 +64,14 @@ const CLOSE = {
   crSide: near('crane', [11, 3.4, 2], [0, 2.6, 0.5]), crFront: near('crane', [6.5, 3, 9], [0, 2.6, 0.5]), crRear: near('crane', [-6, 4.4, -8], [0, 2, 0]), crCab: near('crane', [4.4, 3.4, 4], [0.4, 2.3, 0]), crRight: near('crane', [-8, 3, 3], [0, 2.2, 0]),
   crHook: LIFT(4, 0) + `{const s=g.site.crane;` + 'g.rig.update=()=>{const c=g.rig.camera;c.position.set(s.hookX+4.5,s.hookY+.2,s.hookZ-3);c.lookAt(s.hookX,s.hookY-.9,s.hookZ)}}',
   crPile: zoom([-3, 3.2, -12.5], [2, 0.5, -8.4], 45), crBeam: zoom([-8, 2.2, -14], [-3.5, 0.3, -17.8], 40), crLift: LIFT(4, 1) + zoom([16, 5, -26], [2, 4, -11], 50), crWork: LIFT(7, 2) + zoom([20, 6, -28], [0, 5, -15], 55), crTip: LIFT(4, 1) + `{const s=g.site.crane;` + 'g.rig.update=()=>{const c=g.rig.camera;c.position.set(s.hookX+3,s.hookY+s.rope+.6,s.hookZ+2);c.lookAt(s.hookX,s.hookY+s.rope-.2,s.hookZ-.5)}}',
+  // 破壞球:wkHit 為第 n 步的瞬間;wkDone 為拆了一陣子
+  wkSide: near('wrecker', [-14.7, 5, 1.5], [0, 5, 0]), wkFront: near('wrecker', [4.2, 3, 8.1], [0, 2.6, 0]), wkRear: near('wrecker', [-1.1, 4.4, -8.9], [0, 2, 0]), wkCab: near('wrecker', [0.7, 3.4, 6.3], [0, 2.2, 0]), wkBall: zoom([-30.7, 3, 24.5], [-24.1, 2.6, 24.5], 40),
+  wkWall: zoom([-31, 4, 18.7], [-23, 3, 26.0], 45), wkWallNear: zoom([-25.6, 3, 21.2], [-23, 2.6, 26.0], 45), wkWallFar: zoom([-3.2, 7, 27.7], [-23.4, 3, 24.4], 45),
+  wkHit: BALL([[1, 170], [0, 75]]) + zoom([-31.8, 4, 19.3], [-23, 3, 26.0], 45), wkDone: BALL([[1, 170], [0, 200], [1, 170], [0, 200]], 3) + zoom([-31.8, 5, 19.3], [-23, 2, 26.0], 45), wkDoneNear: zoom([-23.3, 3, 35.3], [-22.7, 1.2, 26.4], 45),
+  // cy 開頭:拆除循環
+  cyCrack: CRACK(0) + zoom([-31, 4, 14], [-23, 1.2, 23], 50), cyRubble: CRACK(12) + zoom([-31, 4, 14], [-23, 1, 24], 50), cyNear: zoom([-27, 2.2, 19], [-23, .3, 25], 50),
+  bdFront: zoom([-34, 5, 15], [-23, 3, 29], 50), bdBack: zoom([-11, 7, 42], [-23, 2.6, 29], 50), bdIn: zoom([-24.6, 1.7, 24.5], [-22, 2.4, 31], 60), bdTop: zoom([-33, 13, 17], [-23, 3, 29], 50),
+  bdFall: `g.site.wall.topple();for(let i=0;i<75;i++)g.site.step({stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0},1/60);` + zoom([-34, 5, 15], [-23, 3, 29], 50), bdDown: `for(let i=0;i<900;i++)g.site.step({stick:0,swing:0,boom:0,bucket:0,drive:0,turn:0},1/60);` + zoom([-34, 5, 15], [-23, 1.5, 29], 50), bdDownNear: zoom([-30, 3, 23], [-24, .6, 28], 50),
   // 灑水中:先灑出一段濕地,再停在原地噴
   wtSpray: WATER(200) + near('tanker', [6.5, 3.4, -9.5], [0, 0.9, -3.6]), wtWet: WATER(330) + near('tanker', [9, 9, -20], [-1, 0, -7]), wtLow: WATER(330) + near('tanker', [-3, 1.5, -11], [0, 0.8, -3]),
   // 變乾:剛灑完、剩一半、剩兩成;車停在畫面外
@@ -87,6 +99,7 @@ Object.assign(CLOSE, {
   wtIn: ride(7, 0, 0.25), wtAct: ride(7, 0, 0.45, 'KeyW KeyA KeyI'), wtBack: ride(7, 2.6, 0.1), wtScreen: ride(7, -0.75, 0.5, 'KeyI', 'g.rig.cabFov=35;'),
   crIn: ride(9, 0, 0.1), crAct: ride(9, 0, 0.35, 'KeyW KeyJ'), crDrive: ride(9, 0, 0.55, 'ShiftLeft KeyW KeyA'), crUp: ride(9, 0.15, -0.6), crBack: ride(9, 2.6, 0.1), crScreen: ride(9, -0.75, 0.2, 'KeyK', 'g.rig.cabFov=35;'),
   hmIn: ride(8, 0, 0.25), hmAct: ride(8, 0, 0.35, 'Space KeyI'), hmScreen: ride(8, -0.75, 0.2, 'Space', 'g.rig.cabFov=35;'),
+  wkIn: ride(0, 0, 0.1), wkAct: ride(0, 0, 0.35, 'Space KeyJ'), wkUp: ride(0, 0.1, -0.5), wkScreen: ride(0, -0.75, 0.2, 'Space', 'g.rig.cabFov=35;'),
   dzIn: ride(3, 0, 0.25), dzDown: ride(3, 0, 0.8), dzPush: ride(3, 0, 0.45, 'KeyW KeyI'), dzRight: ride(3, -0.75, 0.25), dzLeft: ride(3, 1, 0.2), dzBack: ride(3, 2.4, 0.15), grIn: ride(6, 0, 0.25), grDown: ride(6, 0, 0.8), grAct: ride(6, 0, 0.5, 'KeyW KeyA KeyI'), grRight: ride(6, -0.75, 0.25), grLeft: ride(6, 1, 0.2), grBack: ride(6, 2.4, 0.15), rlIn: ride(5, 0, 0.25), rlDown: ride(5, 0, 0.8), rlShake: ride(5, 0, 0.5, 'KeyW KeyA KeyI'), rlRight: ride(5, -0.75, 0.25), rlLeft: ride(5, 1, 0.2), rlBack: ride(5, 2.4, 0.15), rlScreen: ride(5, -0.75, 0.2, 'KeyI KeyW', 'g.rig.cabFov=35;'),
   dzScreen: ride(3, -0.75, 0.2, '', 'g.rig.cabFov=35;'),
   ldIn: ride(4, 0, 0.25), ldDown: ride(4, 0, 0.8), ldTurn: ride(4, 0, 0.45, 'KeyW KeyD KeyK KeyJ'), ldRight: ride(4, -0.75, 0.25), ldLeft: ride(4, 1, 0.2), ldBack: ride(4, 2.4, 0.15), ldScreen: ride(4, -0.75, 0.2, '', 'g.rig.cabFov=35;'),

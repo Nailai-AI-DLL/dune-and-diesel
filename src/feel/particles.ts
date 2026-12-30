@@ -82,6 +82,9 @@ export class Particles {
       else if (kind === 'hit') { const hard = mix / 3; this.puff(x, y, z, (0.35 + 0.35 * hard) * amount, 0.7, 0.3, 0.5, mix); this.crumble(x, y, z, 1.5 + 2.5 * hard, 1.1 + 1.7 * hard, mix, 0.04); }
       else if (kind === 'smash') { this.billow(x, y, z, v * 7 * amount, 1.3, 0.5, 1.7, mix); this.crumble(x, y, z, v * 55, 2, mix, 0.35); }
       else if (kind === 'clank') this.puff(x, this.heightAt(x, z) + 0.1, z, v * 14 * amount, 1.6, 0.4, 0.6, mix);
+      // 水泥撞碎:濃而散得開的灰塵與碎塊
+      else if (kind === 'crash') { this.billow(x, y, z, v * 10 * dust, 1.5, 0.6, 1.6, mix); this.crumble(x, y, z, v * 26, 2.4, mix, 0.3); }
+      else if (kind === 'thud') this.billow(x, y, z, v * 12 * amount, 1.4, 0.5, 2, mix);
       else if (kind === 'land') { this.billow(x, y, z, v * 11 * amount, 1.8, 0.72, 2.3, mix); this.puff(x, y, z, v * 5 * amount, 1.3, 0.55, 0.9, mix); this.crumble(x, y, z, v * 110, 1.6, mix, 0.1); }
       else if (kind === 'press') { this.puff(x, y, z, v * 26 * amount, 1.2, 0.3, 0.35, mix); this.crumble(x, y, z, v * 14, 0.5, mix, 0); }
       else if (kind === 'bed') { this.puff(x, y, z, v * 12 * amount, 1.2, 0.55, 1.1, mix); }

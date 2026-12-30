@@ -1,5 +1,5 @@
 // 用獨立的無視窗 Chrome(真實 GPU)量測效能。用法:npm run build && node scripts/bench.mjs [秒數] [查詢字串...]
-// 查詢字串可用 webgl、cell=、size=;dpr=2 模擬 Retina 螢幕。記憶體每 10 秒取樣,前後各強制回收一次再比較。
+// 查詢字串可用 webgl、cell=、size=;dpr=2 模擬 Retina 螢幕;wall 每 10 秒讓整棟建物倒塌一次。記憶體每 10 秒取樣,前後各強制回收一次再比較。
 // 逐一執行,不可並行:多個分頁會互搶 GPU 讓數字失真。
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';

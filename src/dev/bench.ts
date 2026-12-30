@@ -1,5 +1,6 @@
 import { Autopilot } from '../sim/autopilot';
-import type { DozerCommand } from '../sim/command';
+import type { DozerCommand, WreckerCommand } from '../sim/command';
+import type { Wall } from '../sim/rubble';
 
 /** 網址加 ?bench=秒數:自動連續挖掘並統計幀時間。 */
 export class Bench {
@@ -26,6 +27,19 @@ export class Bench {
   dozer(dt: number): DozerCommand {
     const t = (this.clock += dt);
     return { blade: t < 0.85 ? -1 : 0, turn: 0, drive: t < 1.2 ? 0 : (t - 1.2) % 12 < 7 ? 1 : -1 };
+  }
+  private swung = 0;
+  /** 加上 ?wall 時:每 10 秒重新立起建物並讓整棟同時倒下,量最吃力的情況 */
+  topple(wall: Wall, dt: number) {
+    const { x, z, heading } = wall.at, was = this.fallen; this.fallen += dt;
+    if (Math.floor(this.fallen / 10) !== Math.floor(was / 10)) wall.build(x, z, heading);
+    if (Math.floor((this.fallen + 7) / 10) !== Math.floor((was + 7) / 10)) wall.topple();
+  }
+  private fallen = 0;
+  /** 同時讓破壞球不停拉放 */
+  wrecker(dt: number): WreckerCommand {
+    const t = (this.swung += dt) % 6, k = Math.floor(this.swung / 6) % 4;
+    return { drive: 0, turn: 0, swing: t > 5 ? [0.7, -0.7, -0.7, 0.7][k] : 0, boom: 0, hoist: t > 5 && k === 3 ? -0.6 : 0, pull: t < 2.4 ? 1 : 0 };
   }
   /** 每幀記錄;前 2 秒暖機不計 */
   frame(ms: number, sim: number, mesh: number, draw: number, active: number) {

@@ -46,7 +46,7 @@ describe('工地存檔', () => {
     expect(b.totalVolume()).toBeCloseTo(a.totalVolume(), 2);
     // 還在崩落的格子都會重新檢查
     expect(b.terrain.activeCells).toBeGreaterThanOrEqual(a.terrain.activeCells);
-    for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker', 'crane'] as const) {
+    for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker', 'crane', 'wrecker'] as const) {
       const { vel, ...pose } = a[v], { vel: stopped, ...got } = b[v];
       expect(got).toEqual(pose); expect(Object.keys(stopped)).toEqual(Object.keys(vel)); expect(Object.values(stopped).every((x) => x === 0)).toBe(true);
     }
@@ -171,7 +171,7 @@ describe('工地存檔', () => {
   it('舊存檔裡壓路機的起點被挖成坑或停著別台時,改放到附近平地', () => {
     const { x, z } = params.roller.start;
     const pit = worked(); for (let i = -6; i <= 6; i += 0.5) for (let j = -6; j <= 6; j += 0.5) pit.terrain.cut(x + i, z + j, -3);
-    const parked = worked(); Object.assign(parked.truck, { x: x + 1, z });
+    const parked = worked(); Object.assign(parked.truck, { x: x + 1, z, heading: 0 });
     for (const a of [pit, parked]) {
       const b = fresh(); expect(put(b, older(a))).toBe(true);
       expect(Math.hypot(b.roller.x - x, b.roller.z - z)).toBeGreaterThanOrEqual(3); expect(b.terrain.topAt(b.roller.x, b.roller.z)).toBeGreaterThan(-0.6);

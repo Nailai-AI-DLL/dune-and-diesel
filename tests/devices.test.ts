@@ -40,4 +40,10 @@ describe('滑鼠點擊判斷', () => {
     fire(c, 'mousedown', { button: 2 }); fire(c, 'pointermove', { buttons: 2, movementX: 30 }); fire(c, 'mousedown', { button: 0 }); fire(c, 'mouseup', { button: 0 }); fire(c, 'mouseup', { button: 2 });
     expect(d.takeActions()).toEqual(['leftPress']);
   });
+  it('手把按著 RT 換車,放開再按才算', () => {
+    const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false })) }, rt = pad.buttons[7]; vi.stubGlobal('navigator', { getGamepads: () => [pad] });
+    rt.pressed = true; d.poll(); expect(d.pad!.buttons[7]).toBe(true); expect(d.takeActions()).toEqual(['hook']);
+    d.letGo(); d.poll(); d.poll(); expect(d.pad!.buttons[7]).toBe(false); expect(d.takeActions()).toEqual([]);
+    rt.pressed = false; d.poll(); rt.pressed = true; d.poll(); expect(d.pad!.buttons[7]).toBe(true); expect(d.takeActions()).toEqual(['hook']);
+  });
 });

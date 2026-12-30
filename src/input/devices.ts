@@ -1,6 +1,6 @@
 import { GAME_KEYS, PAD, type PadSnapshot } from './mapping';
 
-export type Action = 'toggleView' | 'toggleHints' | 'switchVehicle' | 'vehicle1' | 'vehicle2' | 'vehicle3' | 'vehicle4' | 'vehicle5' | 'vehicle6' | 'vehicle7' | 'vehicle8' | 'vehicle9' | 'hook' | 'toggleSound' | 'toggleTuning' | 'toggleSimple' | 'leftPress' | 'rightClick' | 'space' | 'menu';
+export type Action = 'toggleView' | 'toggleHints' | 'switchVehicle' | 'vehicle1' | 'vehicle2' | 'vehicle3' | 'vehicle4' | 'vehicle5' | 'vehicle6' | 'vehicle7' | 'vehicle8' | 'vehicle9' | 'vehicle0' | 'hook' | 'toggleSound' | 'toggleTuning' | 'toggleSimple' | 'leftPress' | 'rightClick' | 'space' | 'menu';
 
 /** 收集鍵盤、滑鼠、手把的原始狀態。失焦時全部歸零。 */
 export class Devices {
@@ -22,6 +22,7 @@ export class Devices {
   private actions: Action[] = [];
   /** 左鍵點擊的位置,-1 到 1 */ private click: { x: number; y: number } | null = null;
   /** 換車後等搖桿回中才繼續讀取 */ private waitNeutral = false;
+  private waitRelease = false;
 
   constructor(canvas: HTMLElement) {
     window.addEventListener('keydown', (e) => {
@@ -119,6 +120,8 @@ export class Devices {
       if (this.pad.axes.slice(0, 4).some((v) => Math.abs(v) > 0.3)) this.pad = { ...this.pad, axes: this.pad.axes.map(() => 0) };
       else this.waitNeutral = false;
     }
+    // 換車前就按著的工作鍵,放開過才算
+    if (this.waitRelease && this.pad) { if (this.pad.buttons[PAD.RT]) this.pad = { ...this.pad, buttons: this.pad.buttons.map((b, i) => b && i !== PAD.RT) }; else this.waitRelease = false; }
     const now = this.pad?.buttons ?? [];
     if (now[PAD.Y] && !this.prevButtons[PAD.Y]) this.actions.push('switchVehicle');
     if (now[PAD.RT] && !this.prevButtons[PAD.RT]) this.actions.push('hook');
@@ -131,7 +134,7 @@ export class Devices {
   }
 
   /** 換車時放開所有操作,避免按著的鍵直接作用在另一台車上 */
-  letGo() { this.keys.clear(); this.work = false; this.workBlocked = true; this.waitNeutral = true; }
+  letGo() { this.keys.clear(); this.work = false; this.workBlocked = true; this.waitNeutral = true; this.waitRelease = true; }
   takeClick() { const c = this.click; this.click = null; return c; }
   takeActions(): Action[] { return this.actions.splice(0); }
 

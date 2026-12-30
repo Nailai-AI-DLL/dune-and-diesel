@@ -152,10 +152,10 @@ export class Menu {
     if (simple) {
       show('WASD', LAYOUT.dozer.left);
       if (v !== 'truck') add(t('hand.lmb'), t(`work.${v}`));
-      if (v !== 'dozer' && v !== 'roller' && v !== 'tanker' && v !== 'breaker') add(t('hand.rmb'), t(`dump.${v}`));
+      if (v !== 'dozer' && v !== 'roller' && v !== 'tanker' && v !== 'breaker' && v !== 'wrecker') add(t('hand.rmb'), t(`dump.${v}`));
     } else {
       show('WASD', left); show('IJKL', right);
-      if (v === 'breaker' || v === 'crane') add(t('hand.space'), t(`work.${v}`));
+      if (v === 'breaker' || v === 'crane' || v === 'wrecker') add(t('hand.space'), t(`work.${v}`));
     }
     const tip = node('p', 'tip'); tip.innerHTML = t(simple ? `easy.${v}` : `tip.${v}`) + (!simple && hasArm(v) ? `<br>${t('tip.shift')}` : '');
     for (const k of ['how.site', 'how.dump', 'how.stuck'] as const) notes.append(node('li', '', t(k)));

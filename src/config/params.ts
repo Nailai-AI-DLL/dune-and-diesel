@@ -154,7 +154,7 @@ export const params = {
     initial: { boom: 38 * deg, stick: 95 * deg, bucket: 33 * deg },
     hammer: {
       /** 每秒敲幾下 */ rate: 8, /** 敲擊力道升降的秒數 */ spin: 0.12,
-      /** 敲碎一處要幾秒:岩石、碎石層、硬土、沙 */ rock: 1.5, gravel: 0.6, soil: 0.35, sand: 0.15,
+      /** 敲碎一處要幾秒:岩石、水泥塊、碎石層、硬土、沙 */ rock: 1.5, concrete: 1, gravel: 0.6, soil: 0.35, sand: 0.15,
       /** 一次敲碎的半徑與中央深度 */ radius: 0.9, depth: 0.45,
       /** 鋼釺離地多近算頂住;多近時按著敲擊會自動往下壓 */ touch: 0.08, follow: 0.7,
       /** 鋼釺最多偏離垂直多少還敲得動 */ lean: 60 * deg,
@@ -177,6 +177,29 @@ export const params = {
     },
     maxSteer: 34 * deg, steerRate: 45 * deg, steerFade: 7,
     maxSlope: 20 * deg, maxRough: 0.45, settleRate: 7, edgeMargin: 5,
+  },
+  wrecker: {
+    /** 正對測試牆;西側空地,不在任何機具的正前方 */ start: { x: -23, z: 14.5, heading: 0 },
+    halfLength: 2.3, halfTrack: 1.45, shoe: 0.75, clearRadius: 3.1, bodyHeight: 3.3,
+    /** 吊臂根部,相對於迴轉中心 */ boomPivot: { r: 1.1, y: 1.85 }, boomLength: 14,
+    /** 球離吊臂至少多遠 */ boomGap: 0.45,
+    /** 拉索出口;min 為最多拉到多近 */ lead: { r: 1.9, y: 2.0, min: 2.2 },
+    initial: { boom: 52 * deg, rope: 9 },
+    limits: { boom: { min: 32 * deg, max: 74 * deg }, rope: { min: 2, max: 16 } },
+    speed: { drive: 3.6 / 3.6, turn: 18 * deg, swing: 32 * deg, boom: 10 * deg, rope: 2.2, /** 拉索收回 */ pull: 2.6 },
+    /** start、stop 為履帶;slew 為迴轉與起伏的起停秒數;winch 為捲揚 */
+    ramp: { start: 0.6, stop: 0.4, slew: 0.7, winch: 0.3 },
+    ball: { radius: 0.6, mass: 3200, /** 每秒消掉多少速度;越小盪得越久 */ damp: 0.06 },
+    maxSlope: 16 * deg, maxRough: 0.45, settleRate: 7, edgeMargin: 5,
+  },
+  /** 測試牆:預先切好的水泥構件。strength 為撞多快(公尺/秒)會壞 */
+  wall: {
+    /** 建物中心;正面朝 -z */ x: -23, z: 29.2, heading: 0,
+    bays: 3, bay: 3.2, /** 前後幾跨 */ rows: 2, storeys: 2, storey: 3, column: 0.5, beam: { high: 0.5, deep: 0.4 }, panel: 0.22, /** 樓板厚 */ slab: 0.2, /** 埋進地下 */ footing: 0.45,
+    strength: { panel: 1.9, beam: 2.7, column: 3.2, slab: 1.9 },
+    /** 底層柱子剩這麼多根以下,其餘的也撐不住 */ brace: 5, /** 掉落的水泥砸壞下方構件的力道 */ fall: 0.5,
+    /** 小於這個體積(立方公尺)就碎成碎石 */ small: 0.08, /** 掉下來撞多快會再斷成兩塊 */ snap: 5.5,
+    density: 2400,
   },
   /** 可吊的物件。start 為 [x, z, 長軸方向],依序往上疊 */
   cargo: {

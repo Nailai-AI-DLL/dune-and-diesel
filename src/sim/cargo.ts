@@ -7,7 +7,7 @@ export interface Cargo { kind: number; x: number; y: number; z: number; heading:
 /** half 半長、radius 圓角半徑、flat 平頂的半寬、tall 平頂離中心的高度(不含 radius)、grip 側向坡度超過多少會滾下去 */
 export interface Shape { half: number; radius: number; flat: number; tall: number; grip: number }
 /** 會推開或擋住吊物的機具部位;ball 為鏟斗之類可動的部分 */
-export interface Body { x: number; z: number; radius: number; base: number; top: number; ball: boolean }
+export interface Body { x: number; z: number; radius: number; base: number; top: number; ball: boolean; /** 還立著的牆 */ wall?: boolean }
 /** 某個位置的支撐情形:最低能放多低、那時的斜度,以及被擋住多深 */
 interface Fit { y: number; slope: number; bump: number; s: number[]; h: number[]; /** 架在另一支平行的水管上,放不穩 */ round: boolean }
 
@@ -171,7 +171,7 @@ export class Yard {
     if (over > STEP) Object.assign(c, was); else if (over > 0) c.y += over;
   }
 
-  /** 機具碰到吊物就把它推開,機具本身不受阻。pushed 為有沒有推到，stirred 為附近有沒有機具在移動 */
+  /** 機具碰到吊物就把它推開,機具本身不受阻;牆推回的力道要大過機具,吊物才不會被推穿。pushed 為有沒有推到，stirred 為附近有沒有機具在移動 */
   private push(bodies: readonly Body[], dt: number): { pushed: boolean; stirred: boolean } {
     let pushed = false, stirred = false;
     const moving = bodies.map((b, i) => {
@@ -194,7 +194,7 @@ export class Yard {
         if (over <= 1e-4) continue;
         if (d < 1e-3) { nx = fz; nz = -fx; d = 1; }
         nx /= d; nz /= d;
-        const arm = s * (nx * fz - nz * fx), inertia = (a.half * a.half) / 3, k = Math.min(over, (b.ball ? 3 : 10) * dt) / (1 + (arm * arm) / inertia);
+        const arm = s * (nx * fz - nz * fx), inertia = (a.half * a.half) / 3, k = Math.min(over, (b.wall ? 40 : b.ball ? 3 : 10) * dt) / (1 + (arm * arm) / inertia);
         c.x = clamp(c.x + nx * k, -limit, limit); c.z = clamp(c.z + nz * k, -limit, limit); c.heading += (k * arm) / inertia; pushed = true;
       }
     }

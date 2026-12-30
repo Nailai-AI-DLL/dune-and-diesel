@@ -176,7 +176,7 @@ describe('全部機具一起', () => {
     expect(Math.abs(s.totalVolume() - before)).toBeLessThan(1e-6);
     for (const v of VEHICLES) { expect(Number.isFinite(s[v].y)).toBe(true); expect(Math.max(Math.abs(s[v].x), Math.abs(s[v].z))).toBeLessThanOrEqual(params.world.size / 2); }
   });
-  it.each(['dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker', 'crane'] as const)('%s 困在坑裡時能拉回平地', (name) => {
+  it.each(['dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker', 'crane', 'wrecker'] as const)('%s 困在坑裡時能拉回平地', (name) => {
     const s = new Site(params, 0.25, desertLand), t = s.terrain, v = s[name];
     for (let x = -5; x <= 5; x += 0.25) for (let z = -5; z <= 5; z += 0.25) t.cut(v.x + x, v.z + z, -3, Infinity);
     for (let i = 0; i < t.loose.length; i++) if (t.hard[i] < -0.5) t.loose[i] = 0;

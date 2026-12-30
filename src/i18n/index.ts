@@ -29,4 +29,4 @@ export function t(key: Key, vars: Record<string, string | number> = {}): string 
 }
 /** 調參面板的項目名稱與單位 */
 export const tuneText = (id: string) => TUNE_TEXT[id]?.[column] ?? id;
-export const unitText = (unit: string) => unit.replace('秒', t('unit.s')).replace('分鐘', t('unit.min'));
+export const unitText = (unit: string) => unit.replace('秒', t('unit.s')).replace('分鐘', t('unit.min')).replace('噸', t('unit.t'));
