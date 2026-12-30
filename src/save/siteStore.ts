@@ -8,6 +8,7 @@ export interface SiteStore {
   /** 沒有存檔時 state 為 undefined;內容未經檢查 */ read(): Promise<{ state: unknown; tiles: unknown[] }>;
   /** 一次寫入狀態與有變動的地塊,不會只寫一半 */ write(state: Saved, tiles: readonly TileSave[]): Promise<void>;
   /** 把目前的存檔移到備份位置,之後視為沒有存檔 */ setAside(): Promise<void>;
+  /** 把目前的存檔移到備份位置並換成這一份,不會只換一半 */ replace(state: Saved, tiles: readonly TileSave[]): Promise<void>;
 }
 
 const STATE = 'state';
@@ -37,6 +38,11 @@ export function browserStore(name = 'excavator-site'): SiteStore {
     const r = t.objectStore('now').openCursor();
     r.onsuccess = () => { const c = r.result; if (!c) return end(); visit(c.key, c.value); c.continue(); };
   };
+  const aside = (t: IDBTransaction, then = (_now: IDBObjectStore) => {}) => {
+    const old = t.objectStore('old'), now = t.objectStore('now');
+    old.clear();
+    each(t, (key, value) => old.put(value, key), () => { now.clear(); then(now); });
+  };
   return {
     async read() {
       const out: { state: unknown; tiles: unknown[] } = { state: undefined, tiles: [] };
@@ -51,12 +57,17 @@ export function browserStore(name = 'excavator-site'): SiteStore {
       now.put(state, STATE);
       t.commit();
     }),
-    setAside: () => run(['now', 'old'], 'readwrite', (t) => {
-      const old = t.objectStore('old');
-      old.clear();
-      each(t, (key, value) => old.put(value, key), () => t.objectStore('now').clear());
-    }),
+    setAside: () => run(['now', 'old'], 'readwrite', (t) => aside(t)),
+    replace: (state, tiles) => run(['now', 'old'], 'readwrite', (t) => aside(t, (now) => { for (const tile of tiles) now.put(tile, tile.key); now.put(state, STATE); })),
   };
+}
+
+/**
+ * 請瀏覽器在空間不足時不要自動清掉存檔。回傳是否已同意;不支援時為 false。
+ * 只能擋自動清除,擋不住玩家自己清除網站資料。Firefox 會跳出詢問,所以開始玩之後才申請。
+ */
+export async function keepStorage(ask: boolean): Promise<boolean> {
+  try { const s = navigator.storage; return await s.persisted() || (ask && await s.persist()); } catch { return false; }
 }
 
 /** 超過時限視為失敗;瀏覽器資料庫偶爾會完全不回應 */

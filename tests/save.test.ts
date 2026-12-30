@@ -30,6 +30,7 @@ function memory() {
     read: async () => structuredClone({ state: box.state, tiles: [...box.tiles.values()] }),
     write: async (state, tiles) => { box.state = structuredClone(state); for (const t of tiles) box.tiles.set(t.key, structuredClone(t)); },
     setAside: async () => { box.old = box.state; box.state = undefined; box.tiles.clear(); },
+    replace: async (state, tiles) => { box.old = box.state; box.tiles.clear(); await store.write(state, tiles); },
   };
   return { box, store };
 }

@@ -408,6 +408,9 @@ export class DeformableTerrain implements Terrain {
   /** 取出自上次以來有變動的地塊,供存檔 */
   takeUnsaved(): TileSave[] { const out = [...this.unsaved].map((k) => this.saveTile(k)); this.unsaved.clear(); return out; }
 
+  /** 全部變動過的地塊,供匯出 */
+  changedTiles(): TileSave[] { return Array.from({ length: this.across ** 2 }, (_, k) => this.saveTile(k)).filter((t) => t.at.length > 0); }
+
   /** 檢查存檔是否屬於這張地圖且內容完整。dried 為存檔當時的乾燥刻度 */
   fits(map: MapSample, tiles: readonly TileSave[], dried = 0): boolean {
     const mine = this.sample(), cells = this.hard.length;

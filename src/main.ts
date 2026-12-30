@@ -35,8 +35,9 @@ import { TankerModel } from './render/tankerModel';
 import { TerrainMesh } from './render/terrainMesh';
 import { TruckModel } from './render/truckModel';
 import { zoneMarkers } from './render/zoneMarkers';
-import { AutoSave, openSave } from './save/autosave';
-import { browserStore, claimSaving, within, type SiteStore } from './save/siteStore';
+import { AutoSave, openSave, snapshot as wholeSite, type Whole } from './save/autosave';
+import { packSite, unpackSite } from './save/siteFile';
+import { browserStore, claimSaving, keepStorage, within, type SiteStore } from './save/siteStore';
 import { hasArm, VEHICLES, type Fleet, type VehicleName } from './sim/collide';
 import { idleBreakerCommand, idleCommand, idleCraneCommand, idleDozerCommand, idleGraderCommand, idleLoaderCommand, idleRollerCommand, idleTankerCommand, idleTruckCommand } from './sim/command';
 import { desertLand } from './sim/land';
@@ -47,7 +48,7 @@ import { Hints } from './ui/hints';
 import { Menu } from './ui/menu';
 import { TuningPanel } from './ui/tuningPanel';
 
-const FRESH = 'dune-and-diesel-fresh';
+const FRESH = 'dune-and-diesel-fresh', IMPORTED = 'dune-and-diesel-imported';
 const STILL = { dx: 0, dy: 0, wheel: 0, padYaw: 0, padZoom: 0 };
 const app = document.querySelector<HTMLElement>('#app')!;
 
@@ -58,6 +59,16 @@ function interpolate<T extends Fleet[VehicleName]>(a: T, b: T, t: number): T {
   for (const k in out) if (typeof out[k] === 'number') out[k] = mix(from[k] as number, out[k] as number, t);
   return out as unknown as T;
 }
+
+/** 讓瀏覽器下載一個檔案,檔名帶上現在的時間 */
+function download(content: Blob, ending: string) {
+  const a = document.createElement('a'), url = URL.createObjectURL(content);
+  a.href = url; a.download = `dune-and-diesel-${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace(/\D/g, '')}.${ending}`; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+/** 重新載入之後要做的事,只留給下一次 */
+const leaveNote = (key: string) => { try { sessionStorage.setItem(key, '1'); } catch { /* 改從首頁開始 */ } };
+const takeNote = (key: string) => { try { const on = sessionStorage.getItem(key) === '1'; sessionStorage.removeItem(key); return on; } catch { return false; } };
 
 /** 瀏覽器封鎖網站資料時,讀取 localStorage 會直接拋錯 */
 function storage() { try { return localStorage; } catch { return null; } }
@@ -151,12 +162,41 @@ async function start() {
   // 存檔狀態記的是文字代號,換語言時才能跟著換
   let warning: Key | '' = problem;
   const showSaving = (key: Key | '' = warning) => { warning = key; hints.warn(key && say(key)); panel.status(say(key || (autosave ? 'say.saving' : 'say.notSaving'))); };
+  const seat = () => ({ active, cab: rig.mode === 'cab' });
   // 讀不到舊存檔時整場不存,以免蓋掉
-  const autosave = store && readable ? new AutoSave(site, store, () => ({ active, cab: rig.mode === 'cab' }), (ok) => showSaving(ok ? '' : 'say.noWrite')) : null;
+  const autosave = store && readable ? new AutoSave(site, store, seat, (ok) => showSaving(ok ? '' : 'say.noWrite')) : null;
   /** 清掉存檔並重新載入,回到選機具 */
   const fresh = () => {
     if (!mine) { menu?.back(); hints.say(say('say.useOther')); return; }
-    (autosave ? autosave.restart() : store ? within(store.setAside()) : Promise.resolve()).then(() => { try { sessionStorage.setItem(FRESH, '1'); } catch { /* 改從首頁開始 */ } location.reload(); }, () => hints.say(say('say.clearFailed')));
+    (autosave ? autosave.restart() : store ? within(store.setAside()) : Promise.resolve()).then(() => { leaveNote(FRESH); location.reload(); }, () => hints.say(say('say.clearFailed')));
+  };
+  let kept = false, asked = false;
+  // 每次開啟頁面最多申請一次,免得瀏覽器一直跳詢問
+  const askToKeep = (ask: boolean) => { if (!autosave || kept || (ask && asked)) return; asked ||= ask; void keepStorage(ask).then((on) => { kept = on; menu?.refresh('save'); }); };
+  askToKeep(false);
+  const exportSite = () => { packSite(wholeSite(site, seat())).then((b) => { download(b, 'dune'); hints.say(say('say.exported')); }, (e) => { console.warn('匯出失敗', e); hints.say(say('say.exportFailed')); }); };
+  /** 選好、檢查過,等玩家確認的工地 */ let incoming: Whole | null = null, swapping = false;
+  /** 有存檔但讀不到 */ const unread = !!store && !readable;
+  const chooser = document.createElement('input'); chooser.type = 'file';
+  const importSite = () => {
+    if (!mine) { hints.say(say('say.useOther')); return; }
+    if (!store) { hints.say(say('say.notSaving')); return; }
+    chooser.value = ''; chooser.click();
+  };
+  chooser.addEventListener('change', () => {
+    const file = chooser.files?.[0]; if (!file) return;
+    unpackSite(file, new Site(params, cell, desertLand)).then((whole) => {
+      // 等待時離開了這個畫面就當作取消
+      if (menu?.screen !== 'save') return;
+      incoming = whole;
+      // 讀不到的存檔可能還在,同樣要先問
+      if (touched || unread) menu.open('swap'); else swap();
+    }, (e) => { console.warn('存檔檔案不能用', e); hints.say(say('say.badFile')); });
+  });
+  const swap = () => {
+    if (!incoming || !store || swapping) return;
+    swapping = true; const { state, tiles } = incoming;
+    (autosave ? autosave.replace(incoming) : within(store.replace(state, tiles), 10000)).then(() => { leaveNote(IMPORTED); location.reload(); }, (e) => { console.warn('匯入失敗', e); swapping = false; hints.say(say('say.importFailed')); });
   };
   const labels = () => { showSaving(); panel.footer(say('tune.fresh'), say('tune.sure'), fresh); };
   labels(); onLang(labels);
@@ -259,9 +299,7 @@ async function start() {
     to.getContext('2d')!.drawImage(from, 0, 0);
     to.toBlob((b) => {
       if (!b) { hints.say(say('photo.failed')); return; }
-      const a = document.createElement('a'), url = URL.createObjectURL(b);
-      a.href = url; a.download = `dune-and-diesel-${new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace(/\D/g, '')}.png`; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      download(b, 'png');
       hints.say(say('photo.done'));
     }, 'image/png');
   };
@@ -272,13 +310,14 @@ async function start() {
     play(v) {
       if (v) drive(v);
       if (!touched || greeting) { if (greeting) hints.say(say(greeting)); greeting = ''; }
-      touched = true; atHome = false;
+      touched = true; atHome = false; askToKeep(true);
       menu!.close();
       canvas.focus({ preventScroll: true });
     },
     // 暫停只是凍結,自動挖土與升斗會接著做;離開才取消
     home() { atHome = true; arm.reset(); hammerArm.reset(); craneHand.reset(); latch.reset(); panel.hide(); menu!.open('home'); if (autosave) void autosave.flush(); },
     fresh, savePhoto() { photo = true; },
+    kept: () => (!autosave ? 'off' : kept ? 'kept' : 'loose'), exportSite, importSite, unread: () => unread, incoming: () => incoming?.state.site.dug ?? 0, swap,
   });
   let wasPlaying = true, wasCinematic = false;
   const settle = (playing: boolean) => {
@@ -288,13 +327,13 @@ async function start() {
     setInterior();
   };
   if (!bench && !query.has('play')) {
-    let restarted = false;
-    try { restarted = sessionStorage.getItem(FRESH) === '1'; sessionStorage.removeItem(FRESH); } catch { /* 從首頁開始 */ }
+    const restarted = takeNote(FRESH), imported = takeNote(IMPORTED);
     atHome = true;
     menu.open('home');
     if (restarted) menu.open('select');
+    if (imported) { settle(false); hints.say(say('say.imported')); }
     shot.start();
-  } else { touched = true; if (greeting) hints.say(say(greeting)); greeting = ''; }
+  } else { touched = true; askToKeep(true); if (greeting) hints.say(say(greeting)); greeting = ''; }
   document.querySelector('.boot')?.remove();
 
   renderer.setAnimationLoop(() => {

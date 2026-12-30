@@ -5,13 +5,15 @@ import type { PadSnapshot } from '../input/mapping';
 import { hasArm, VEHICLES, type VehicleName } from '../sim/collide';
 import { LAYOUT } from './hints';
 
-export type Screen = 'home' | 'select' | 'settings' | 'how' | 'fresh' | 'pause' | 'photo';
+export type Screen = 'home' | 'select' | 'settings' | 'how' | 'fresh' | 'pause' | 'photo' | 'save' | 'swap';
 export interface MenuHost {
   readonly settings: Readonly<Settings>; readonly tuning: Tuning;
   change(s: Partial<Settings>): void;
   active(): VehicleName; /** 有沒有可以接著玩的工地 */ hasSite(): boolean; dug(): number;
   /** 開始或繼續操作;給了機具就換到那一台 */ play(v?: VehicleName): void;
   home(): void; fresh(): void; savePhoto(): void;
+  /** 存檔有沒有自動保存,以及瀏覽器是否答應不自動清除 */ kept(): 'kept' | 'loose' | 'off';
+  exportSite(): void; /** 選檔案;可用而且會蓋掉現有工地時,開啟 swap 畫面確認 */ importSite(): void; /** 檔案裡的工地挖過多少土 */ incoming(): number; /** 原本的存檔讀不到,換掉就救不回來 */ unread(): boolean; /** 換成檔案裡的工地 */ swap(): void;
 }
 const PAD_KEYS = { A: 0, B: 1, MENU: 9, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 } as const;
 
@@ -114,9 +116,9 @@ export class Menu {
   private home() {
     const { host } = this, has = host.hasSite(), foot = node('footer');
     foot.append(this.languages());
-    const picks = [this.act('menu.machines', () => this.open('select')), this.act('menu.settings', () => this.open('settings')), this.act('menu.how', () => this.open('how'))];
+    const picks = [this.act('menu.machines', () => this.open('select')), this.act('menu.settings', () => this.open('settings')), this.act('menu.how', () => this.open('how')), this.act('menu.save', () => this.open('save'))];
     return [node('h1', '', TITLE), node('p', 'lead', t('home.tagline')),
-      has ? this.list(this.act('menu.continue', () => host.play()), picks[0], this.act('menu.fresh', () => this.open('fresh')), picks[2], picks[1]) : this.list(this.act('menu.start', () => this.open('select')), picks[2], picks[1]), foot];
+      has ? this.list(this.act('menu.continue', () => host.play()), picks[0], this.act('menu.fresh', () => this.open('fresh')), picks[2], picks[1], picks[3]) : this.list(this.act('menu.start', () => this.open('select')), picks[2], picks[1], picks[3]), foot];
   }
   private select() {
     const v = this.looking, go = this.act('select.start', () => this.host.play(v), 'main'), row = node('div', 'row'), name = node('h2', '', t(`machine.${v}`));
@@ -127,11 +129,21 @@ export class Menu {
   private pause() {
     const { host } = this;
     return [node('h2', '', t('menu.pause')), node('p', 'lead', t('menu.moved', { n: Math.round(host.dug()).toLocaleString(lang()) })),
-      this.list(this.act('menu.resume', () => host.play()), this.act('menu.machines', () => this.open('select')), this.act('menu.photo', () => this.open('photo')), this.act('menu.how', () => this.open('how')), this.act('menu.settings', () => this.open('settings')), this.act('menu.home', () => host.home()))];
+      this.list(this.act('menu.resume', () => host.play()), this.act('menu.machines', () => this.open('select')), this.act('menu.photo', () => this.open('photo')), this.act('menu.how', () => this.open('how')), this.act('menu.settings', () => this.open('settings')), this.act('menu.save', () => this.open('save')), this.act('menu.home', () => host.home()))];
   }
   private fresh() {
     return [node('h2', '', t('fresh.title')), node('p', 'lead', t('fresh.body')), this.list(this.act('fresh.no', () => this.back()), this.act('fresh.yes', () => this.host.fresh(), 'danger'))];
   }
+  private save() {
+    const { host } = this, back = this.backButton(), acts = [this.act('save.import', () => host.importSite())];
+    if (host.hasSite()) acts.unshift(this.act('save.export', () => host.exportSite()));
+    return [node('h2', '', t('menu.save')), node('p', 'lead', t('save.body')), this.list(...acts), node('p', 'fine', t(({ kept: 'save.kept', loose: 'save.loose', off: 'say.notSaving' } as const)[host.kept()])), back];
+  }
+  private swap() {
+    const { host } = this;
+    return [node('h2', '', t('swap.title')), node('p', 'lead', t(host.unread() ? 'swap.unread' : 'swap.body', { n: Math.round(host.incoming()).toLocaleString(lang()) })), this.list(this.act('fresh.no', () => this.open('save')), this.act('swap.yes', () => host.swap(), 'danger'))];
+  }
+  /** 目前的畫面有內容變了 */ refresh(screen: Screen) { if (this.screen === screen) this.draw(); }
   private photo() { const save = this.act('photo.save', () => this.host.savePhoto(), 'main'); save.dataset.first = ''; return [node('span', '', t('photo.help')), save, this.backButton()]; }
   private how() {
     const v = this.looking, simple = this.host.settings.simple, keys = node('dl', 'keys'), notes = node('ul');
@@ -173,7 +185,7 @@ export class Menu {
     return [node('h2', '', t('menu.settings')), box, back];
   }
 }
-const HEAD: Record<Exclude<Screen, 'home'>, Key> = { select: 'menu.machines', settings: 'menu.settings', how: 'menu.how', fresh: 'fresh.title', pause: 'menu.pause', photo: 'menu.photo' };
+const HEAD: Record<Exclude<Screen, 'home'>, Key> = { select: 'menu.machines', settings: 'menu.settings', how: 'menu.how', fresh: 'fresh.title', pause: 'menu.pause', photo: 'menu.photo', save: 'menu.save', swap: 'swap.title' };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, kind = '', text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag); if (kind) e.className = kind; if (text) e.textContent = text; return e;
 }
