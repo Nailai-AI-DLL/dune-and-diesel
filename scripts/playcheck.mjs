@@ -32,14 +32,14 @@ try {
   const nav = `document.querySelector('.menu.home nav button')`;
 
   await call('Page.navigate', { url });
-  check('首頁出現', await until(`!!${nav}`), await run('document.title')); await sleep(800); await picture('home');
+  check('首頁出現', await until(`!!${nav}`), await run('document.title')); check('沒玩過時不會出現繼續', await run(`${nav}.textContent`) === 'Start digging'); await sleep(800); await picture('home');
   await run(`${nav}.click()`); check('選機具', await until(`!!document.querySelector('.menu.select .main')`));
   await run(`document.querySelector('.menu.select .main').click()`); check('開始操作', await until(`!!document.querySelector('.hints:not([hidden])')`)); await sleep(1500);
   // 放下大臂、收回小臂真的動一下;沒有變動就不會有存檔
   const hold = async (code, ms) => { const o = { code, key: code.slice(-1).toLowerCase(), windowsVirtualKeyCode: code.charCodeAt(3) }; await call('Input.dispatchKeyEvent', { type: 'keyDown', ...o }); await sleep(ms); await call('Input.dispatchKeyEvent', { type: 'keyUp', ...o }); };
   await hold('KeyI', 2500); await hold('KeyS', 1500); await sleep(2500); await picture('play');
   await esc(); check('暫停', await run(`!!document.querySelector('.menu.pause')`));
-  await call('Page.reload'); await sleep(500); check('重新整理後可以繼續', await until(`document.querySelectorAll('.menu.home nav button').length===5`));
+  await call('Page.reload'); await sleep(500); check('重新整理後可以繼續', await until(`${nav}?.textContent==='Continue'`));
   check('沒有錯誤', !problems.length, problems.slice(0, 5).join(' | '));
   ws.close();
 } finally {
