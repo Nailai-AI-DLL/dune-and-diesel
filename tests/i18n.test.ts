@@ -47,12 +47,12 @@ describe('玩家偏好', () => {
   const box = (text: string | null) => { let v = text; return { getItem: () => v, setItem: (_k: string, s: string) => { v = s; } }; };
   it('沒有紀錄時是英文與雙搖桿;改過的下次仍在', () => {
     const store = box(null), a = new Preferences(store);
-    expect(a.now).toEqual({ lang: 'en', simple: false, hints: true, muted: false, quality: 'high' });
+    expect(a.now).toEqual({ lang: 'en', simple: false, hints: true, muted: false, quality: 'high', time: 'day' });
     a.set({ lang: 'ja', simple: true, quality: 'low' });
-    expect(new Preferences(store).now).toEqual({ lang: 'ja', simple: true, hints: true, muted: false, quality: 'low' });
+    expect(new Preferences(store).now).toEqual({ lang: 'ja', simple: true, hints: true, muted: false, quality: 'low', time: 'day' });
   });
   it('損壞或不認得的內容用預設值,不能儲存時不出錯', () => {
-    for (const bad of ['{', 'null', '5', '{"lang":"xx","simple":"yes","hints":1,"quality":"toString"}']) expect(new Preferences(box(bad)).now).toEqual({ lang: 'en', simple: false, hints: true, muted: false, quality: 'high' });
+    for (const bad of ['{', 'null', '5', '{"lang":"xx","simple":"yes","hints":1,"quality":"toString"}']) expect(new Preferences(box(bad)).now).toEqual({ lang: 'en', simple: false, hints: true, muted: false, quality: 'high', time: 'day' });
     const p = new Preferences({ getItem: () => { throw new Error(); }, setItem: () => { throw new Error(); } }); p.set({ lang: 'ko' }); expect(p.now.lang).toBe('ko');
     expect(new Preferences(null).now.lang).toBe('en');
   });

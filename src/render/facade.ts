@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { abs, attribute, atan, cameraPosition, cameraViewMatrix, color, dot, float, floor, fract, fwidth, hash, max, min, mix, normalGeometry, normalize, positionGeometry, positionWorld, smoothstep, step, texture, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { GRID } from './cityPlan';
-import { SUN } from './sky';
+import { now, SUN } from './daylight';
 import { detailTextures } from './textures';
 
 export type F = THREE.Node<'float'>;
@@ -16,11 +16,21 @@ export const band = (t: F, lo: number, hi: number): F => {
 /** v 是否在 lo–hi 之間,邊緣以 w 柔化;不重複 */
 const within = (v: F, lo: F, hi: F, w: F): F => smoothstep(lo.sub(w), lo.add(w), v).mul(float(1).sub(smoothstep(hi.sub(w), hi.add(w), v)));
 
+/** 夜裡哪些窗亮著、什麼顏色:住家一扇一扇,辦公樓一段樓層一起亮。太遠時收斂成平均 */
+function windowLight(id: F, bay: F, storey: F, homes: F, many: F) {
+  const office = floor(bay.div(5)).add(floor(storey).mul(37)).add(floor(id.div(911)).mul(13)).add(NONNEGATIVE), pick = mix(hash(office.add(211)), hash(id.add(4243)), homes);
+  const strength = hash(id.add(577)).mul(0.9).add(0.35), on = mix(step(pick, now.windows).mul(strength), now.windows.mul(0.8), many);
+  const tone = mix(mix(color(0xffb566), color(0xffd9a3), hash(id.add(97))), color(0xe6eeff), mix(step(0.45, hash(office.add(5))), step(0.88, hash(id.add(13))), homes));
+  return { on, tone: mix(tone, color(0xffd3a0), many) };
+}
+/** 路燈映在低樓層牆上的暖光 */
+const streetGlow = (wall: THREE.Node<'vec3'>, height: F) => wall.mul(color(0xffb873)).mul(height.max(0).div(7).negate().exp().mul(0.3)).mul(now.lamps);
+
 /**
  * 大樓牆面。窗戶不是貼在牆上的色塊:依視線與陽光方向算出內凹的窗洞、窗洞裡的陰影、
  * 玻璃後的房間,帷幕玻璃則映出對面的天際線。看得太遠時全部收斂成平均色,不會閃爍。
  */
-export function facade(round: boolean) {
+export function facade(round: boolean, late = false) {
   const size = attribute<'vec3'>('size', 'vec3'), look = attribute<'vec3'>('look', 'vec3'), tint = attribute<'vec3'>('tint', 'vec3');
   const p = positionGeometry, n = normalGeometry, style = look.x, seed = look.y, base = look.z;
   const side = step(0.5, abs(n.x)), roof = step(0.5, abs(n.y)), wallOnly = float(1).sub(roof);
@@ -44,7 +54,7 @@ export function facade(round: boolean) {
   const lintel = step(v1, gv), sill = step(gv, v0), jamb = mix(mix(float(0.62), float(0.34), lintel), float(1), sill);
 
   // 陽光照進窗洞的範圍;背光面沒有
-  const sun = vec3(SUN.x, SUN.y, SUN.z), facing = dot(sun, n), lean = deep.div(facing.max(0.1));
+  const sun = late ? now.from : vec3(SUN.x, SUN.y, SUN.z), facing = dot(sun, n), lean = deep.div(facing.max(0.1));
   const sunlit = within(gu.add(dot(sun, T).mul(lean).div(wide)), u0, u1, wu.add(0.004)).mul(within(gv.add(sun.y.mul(lean).div(tall)), v0, v1, wv.add(0.004)));
   const shade = mix(float(1), mix(float(0.5), float(1), sunlit), smoothstep(0, 0.1, facing).mul(near));
 
@@ -88,11 +98,17 @@ export function facade(round: boolean) {
   // 每片玻璃都裝得不完全平,反光才會一塊一塊的
   const tilt = vec3(hash(id.add(31)).sub(0.5), hash(id.add(67)).sub(0.5), hash(id.add(101)).sub(0.5)).mul(0.07).mul(clear).mul(near);
   m.normalNode = normalize(cameraViewMatrix.mul(vec4(n.add(tilt), 0)).xyz);
+  if (late) {
+    // 亮著的房間:看得到深處較暗的牆與天花板上的燈,拉上簾子的透出柔光
+    const { on, tone: bulb } = windowLight(id, bay, storey, punched, many), room = mix(float(1), float(0.3), depth).mul(mix(float(1), float(0.75), back)).add(lamp.mul(2.5));
+    const glow = bulb.mul(mix(mix(float(0.55), room, near), cloth.x.mul(0.8), blind)).mul(clear.max(glass.mul(blind).mul(0.8))).mul(on);
+    m.emissiveNode = glow.add(streetGlow(wall, up.add(base)).mul(float(1).sub(glass)));
+  }
   return m;
 }
 
 /** 遠處與低畫質用的簡單牆面:窗戶只是色塊,花費約為完整牆面的幾分之一。明暗與完整牆面的平均一致,兩者並排看不出接縫 */
-export function plainFacade(round: boolean) {
+export function plainFacade(round: boolean, late = false) {
   const size = attribute<'vec3'>('size', 'vec3'), look = attribute<'vec3'>('look', 'vec3'), tint = attribute<'vec3'>('tint', 'vec3');
   const p = positionGeometry, n = normalGeometry, style = look.x, seed = look.y, base = look.z;
   const side = step(0.5, abs(n.x)), roof = step(0.5, abs(n.y));
@@ -114,5 +130,9 @@ export function plainFacade(round: boolean) {
   m.colorNode = mix(wall.mul(0.94), mix(pane, color(0xb9ab93), blind.mul(0.8)), glass);
   m.roughnessNode = mix(float(0.92), float(0.16), glass.mul(float(1).sub(blind)));
   m.metalnessNode = glass.mul(float(1).sub(blind)).mul(mix(float(0.35), float(0.75), curtain));
+  if (late) {
+    const id = floor(bay).add(floor(storey).mul(57)).add(floor(side.mul(2).add(n.x).add(n.z.mul(3))).mul(911)).add(floor(seed.mul(131))).add(NONNEGATIVE), { on, tone } = windowLight(id, bay, storey, punched, many);
+    m.emissiveNode = tone.mul(glass).mul(on).mul(0.55).add(streetGlow(wall, up.add(base)).mul(float(1).sub(glass)));
+  }
   return m;
 }

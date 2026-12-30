@@ -3,7 +3,7 @@ import { params } from '../src/config/params';
 import { PITCH, TrackLayer } from '../src/feel/tracks';
 import { cityPlan, EDGE, street, verge } from '../src/render/cityPlan';
 import { cityDetails, KINDS } from '../src/render/cityDetail';
-import { SUN } from '../src/render/sky';
+import { SUN } from '../src/render/daylight';
 import { desertLand } from '../src/sim/land';
 import { Site } from '../src/sim/site';
 

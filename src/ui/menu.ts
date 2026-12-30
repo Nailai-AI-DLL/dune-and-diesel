@@ -1,4 +1,4 @@
-import { QUALITY, type Quality, type Settings } from '../config/settings';
+import { QUALITY, TIMES, type Quality, type Settings } from '../config/settings';
 import type { Tuning } from '../config/tunables';
 import { lang, LANGS, onLang, setLang, t, TITLE, type Key } from '../i18n';
 import type { PadSnapshot } from '../input/mapping';
@@ -111,6 +111,7 @@ export class Menu {
   }
   private controls() { return this.choice(t('set.controls'), [['sticks', t('controls.sticks')], ['mouse', t('controls.mouse')]], this.host.settings.simple ? 'mouse' : 'sticks', (v) => this.host.change({ simple: v === 'mouse' })); }
   private languages() { return this.choice(t('set.language'), LANGS, lang(), (v) => { this.host.change({ lang: v }); setLang(v); }); }
+  private times() { return this.choice(t('set.time'), TIMES.map((v) => [v, t(`set.${v}`)] as const), this.host.settings.time, (time) => { if (time !== this.host.settings.time) this.host.change({ time }); }); }
   private machines() { return this.choice(t('menu.machines'), VEHICLES.map((v) => [v, t(`machine.${v}`)] as const), this.looking, (v) => { this.looking = v; }); }
 
   private home() {
@@ -129,7 +130,7 @@ export class Menu {
   private pause() {
     const { host } = this;
     return [node('h2', '', t('menu.pause')), node('p', 'lead', t('menu.moved', { n: Math.round(host.dug()).toLocaleString(lang()) })),
-      this.list(this.act('menu.resume', () => host.play()), this.act('menu.machines', () => this.open('select')), this.act('menu.photo', () => this.open('photo')), this.act('menu.how', () => this.open('how')), this.act('menu.settings', () => this.open('settings')), this.act('menu.save', () => this.open('save')), this.act('menu.home', () => host.home()))];
+      this.list(this.act('menu.resume', () => host.play()), this.act('menu.machines', () => this.open('select')), this.act('menu.photo', () => this.open('photo')), this.act('menu.how', () => this.open('how')), this.act('menu.settings', () => this.open('settings')), this.act('menu.save', () => this.open('save')), this.act('menu.home', () => host.home())), this.times()];
   }
   private fresh() {
     return [node('h2', '', t('fresh.title')), node('p', 'lead', t('fresh.body')), this.list(this.act('fresh.no', () => this.back()), this.act('fresh.yes', () => this.host.fresh(), 'danger'))];
@@ -144,7 +145,7 @@ export class Menu {
     return [node('h2', '', t('swap.title')), node('p', 'lead', t(host.unread() ? 'swap.unread' : 'swap.body', { n: Math.round(host.incoming()).toLocaleString(lang()) })), this.list(this.act('fresh.no', () => this.open('save')), this.act('swap.yes', () => host.swap(), 'danger'))];
   }
   /** 目前的畫面有內容變了 */ refresh(screen: Screen) { if (this.screen === screen) this.draw(); }
-  private photo() { const save = this.act('photo.save', () => this.host.savePhoto(), 'main'); save.dataset.first = ''; return [node('span', '', t('photo.help')), save, this.backButton()]; }
+  private photo() { const save = this.act('photo.save', () => this.host.savePhoto(), 'main'); save.dataset.first = ''; return [node('span', '', t('photo.help')), this.times(), save, this.backButton()]; }
   private how() {
     const v = this.looking, simple = this.host.settings.simple, keys = node('dl', 'keys'), notes = node('ul');
     const add = (key: string, text: string) => { const d = node('div'); d.append(node('dt', '', key), node('dd', '', text)); keys.append(d); };
@@ -178,6 +179,7 @@ export class Menu {
     // 調音量會解除靜音;只改按鈕狀態,重畫會打斷拖曳
     const sound = box.lastElementChild!.querySelectorAll('button');
     slider('set.volume', 'audio.volume', 100, () => sound.forEach((b, i) => b.setAttribute('aria-pressed', String((i === 1) === host.settings.muted)))); slider('set.shake', 'feel.shake', 200); slider('set.dust', 'feel.dust', 200);
+    field('set.time', this.times());
     field('set.quality', this.choice(t('set.quality'), (Object.keys(QUALITY) as Quality[]).map((q) => [q, t(`set.${q}`)] as const), host.settings.quality, (quality) => host.change({ quality })));
     toggle('set.hints', host.settings.hints, (hints) => host.change({ hints }));
     if (document.fullscreenEnabled) toggle('set.full', full, (on) => { void (on ? document.documentElement.requestFullscreen() : document.exitFullscreen()).catch(() => {}); });

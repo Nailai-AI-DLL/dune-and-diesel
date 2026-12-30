@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, cameraViewMatrix, float, mix, normalLocal, normalize, positionWorld, sin, smoothstep, step, texture, uniform, vec2, vec3, vec4, vertexColor } from 'three/tsl';
+import { now } from './daylight';
 import { detailTextures, rockTexture, streakTexture } from './textures';
 
 /** 未動過的乾沙土底色;頂點顏色為其倍率 */
@@ -73,6 +74,6 @@ export function groundMaterial(marks?: { texture: THREE.Texture; world: number; 
   // 剛灑過的濕地斜看時微微反映天空
   const graze = float(1).sub(normalize(cameraPosition.sub(p)).dot(world).clamp(0, 1)), gloss = vec3(0.5, 0.6, 0.72).mul(graze.pow(4)).mul(smoothstep(0.45, 1, damp)).mul(0.3).mul(near);
   // 天光:朝上的面受天空照亮,朝側面與下方的受地面反光;數值配合 skyEnvironment
-  m.emissiveNode = shown.mul(mix(vec3(0.2, 0.16, 0.12), vec3(0.35, 0.37, 0.4), world.y.mul(0.5).add(0.5))).add(gloss);
+  m.emissiveNode = shown.mul(mix(vec3(0.2, 0.16, 0.12), vec3(0.35, 0.37, 0.4), world.y.mul(0.5).add(0.5))).add(gloss).mul(now.ambient);
   return m;
 }

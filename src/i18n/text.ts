@@ -62,6 +62,10 @@ export const TEXT = {
   'set.volume': ['Volume', '音量', '音量', '音量', '음량'],
   'set.shake': ['Camera shake', '鏡頭震動', '镜头震动', 'カメラの揺れ', '카메라 흔들림'],
   'set.dust': ['Dust', '塵土', '尘土', '砂ぼこり', '먼지'],
+  'set.time': ['Time of day', '時段', '时段', '時間帯', '시간대'],
+  'set.day': ['Day', '白天', '白天', '昼', '낮'],
+  'set.dusk': ['Dusk', '黃昏', '黄昏', '夕方', '해 질 녘'],
+  'set.night': ['Night', '夜晚', '夜晚', '夜', '밤'],
   'set.quality': ['Picture quality', '畫質', '画质', '画質', '화질'],
   'set.high': ['High', '高', '高', '高', '높음'],
   'set.medium': ['Medium', '中', '中', '中', '중간'],
@@ -185,6 +189,7 @@ export const TEXT = {
   'share.menu': ['<kbd>Esc</kbd> menu', '<kbd>Esc</kbd> 選單', '<kbd>Esc</kbd> 菜单', '<kbd>Esc</kbd> メニュー', '<kbd>Esc</kbd> 메뉴'],
   'hints.label': ['Controls', '操作提示', '操作提示', '操作ガイド', '조작 안내'],
 
+  'say.changing': ['Changing the light. The first time takes a few seconds.', '正在換光線，第一次需要幾秒', '正在切换光线，第一次需要几秒', '光を切り替えています。初回は数秒かかります。', '조명을 바꾸는 중입니다. 처음에는 몇 초 걸립니다.'],
   'say.loaded': ['Picked up where you left off', '已接續上次的工地', '已接续上次的工地', '前回の現場を再開しました', '지난번 현장을 이어서 시작합니다'],
   'say.unfit': ['The saved site could not be used, so this is a fresh one', '上次的存檔無法使用，從原始地形開始', '上次的存档无法使用，从原始地形开始', '保存データを使えないため、新しい現場ではじめます', '저장된 현장을 사용할 수 없어 새 현장으로 시작합니다'],
   'say.exported': ['Site exported', '已匯出工地', '已导出工地', '現場を書き出しました', '현장을 내보냈습니다'],

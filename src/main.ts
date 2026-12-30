@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import './style.css';
 import { Sound } from './audio/sound';
 import { params } from './config/params';
-import { Preferences, QUALITY } from './config/settings';
+import { isTime, Preferences, QUALITY, type Time } from './config/settings';
 import { Tuning } from './config/tunables';
 import { Bench } from './dev/bench';
 import { FeelMeter } from './feel/feel';
@@ -117,7 +117,9 @@ async function start() {
       greeting = ({ none: '', loaded: 'say.loaded', unfit: 'say.unfit' } as const)[found.result];
     } else problem = 'say.otherTab';
   } catch (e) { console.warn('無法使用存檔', e); problem = 'say.noRead'; }
-  const { scene, follow, update: updateScene, city } = createScene(renderer, params.world.size, still);
+  // ?time= 供檢查腳本指定時段,不改變玩家的設定;量測時預設白天
+  const wanted = query.get('time'), opening: Time = isTime(wanted) ? wanted : query.has('bench') ? 'day' : prefs.now.time;
+  const { scene, follow, update: updateScene, city, lights, setTime } = createScene(renderer, params.world.size, still, opening);
   const marks = new MarkMap(renderer, params.world.size), tracks = new TrackLayer(params);
   const models = {
     excavator: new ExcavatorModel(params.excavator, params.dig), truck: new TruckModel(params.truck),
@@ -279,11 +281,33 @@ async function start() {
   marks.update([], tracks.update(site), cell);
   updateScene(rig.camera, 0);
   // 斗內的土、升起的油壓缸平時隱藏,畫面外的機具也不會畫;這一次全部畫出來
-  const parts: [THREE.Object3D, boolean, boolean][] = [];
-  for (const root of [cargo.group, wall.group, ...VEHICLES.map((v) => models[v].root)]) root.traverse((o) => { parts.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+  const everything = () => {
+    const parts: [THREE.Object3D, boolean, boolean][] = [];
+    for (const root of [cargo.group, wall.group, ...VEHICLES.map((v) => models[v].root)]) root.traverse((o) => { parts.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+    return () => { for (const [o, visible, culled] of parts) { o.visible = visible; o.frustumCulled = culled; } };
+  };
+  const restore = everything();
   await renderer.compileAsync(scene, rig.camera);
   renderer.render(scene, rig.camera);
-  for (const [o, visible, culled] of parts) { o.visible = visible; o.frustumCulled = culled; }
+  restore();
+  let present = opening, chosen = opening, /** 正在換時段:畫面停在原處,選單仍可操作 */ changing: Promise<void> | null = null;
+  const note = document.createElement('p'); note.className = 'changing'; note.setAttribute('role', 'status'); note.hidden = true; document.body.append(note);
+  /** 第一次換到某個時段要編譯新的著色器。交給背景做完再畫,否則會整頁凍住數十秒;途中又改選時以最後選的為準 */
+  const changeTime = (time: Time) => {
+    chosen = time;
+    return (changing ??= (async () => {
+      note.textContent = say('say.changing'); note.hidden = false;
+      // 先讓提示出現,才開始吃力的工作
+      await new Promise((r) => setTimeout(r, 60));
+      try {
+        while (present !== chosen) {
+          present = chosen; setTime(present); lights.update(models[active].root, false, hasArm(active));
+          const back = everything();
+          try { await renderer.compileAsync(scene, rig.camera); renderer.render(scene, rig.camera); } finally { back(); setInterior(); }
+        }
+      } catch (e) { console.warn('換時段時編譯失敗', e); } finally { note.hidden = true; last = performance.now(); changing = null; }
+    })());
+  };
   ring.visible = false;
   await new Promise(requestAnimationFrame);
   last = performance.now();
@@ -310,7 +334,7 @@ async function start() {
   const canvas = renderer.domElement;
   menu = new Menu(document.body, {
     settings: prefs.now, tuning, active: () => active, hasSite: () => touched, dug: () => site.dug,
-    change(s) { prefs.set(s); if (s.simple !== undefined) setSimple(s.simple); if (s.quality) resize(); if (s.muted !== undefined) sound.muted = s.muted; if (s.hints !== undefined && s.hints !== hints.on) hints.toggle(); },
+    change(s) { prefs.set(s); if (s.simple !== undefined) setSimple(s.simple); if (s.quality) resize(); if (s.time) void changeTime(s.time); if (s.muted !== undefined) sound.muted = s.muted; if (s.hints !== undefined && s.hints !== hints.on) hints.toggle(); },
     play(v) {
       if (v) drive(v);
       if (!touched || greeting) { if (greeting) hints.say(say(greeting)); greeting = ''; }
@@ -341,6 +365,7 @@ async function start() {
   document.querySelector('.boot')?.remove();
 
   renderer.setAnimationLoop(() => {
+    if (changing) return;
     const now = performance.now();
     const elapsed = now - last;
     const real = Math.min((now - last) / 1000, params.sim.maxStepsPerFrame * step);
@@ -525,7 +550,8 @@ async function start() {
     else { rig.update(target, models[active].eye, playing || menu?.screen === 'photo' ? input2 : STILL, real, frozen ? 0 : feel.now.shake * params.feel.shake); shot.blend(rig.camera, real, rig.mode === 'cab'); }
     updateScene(rig.camera, dt);
     sound.duck = playing ? 1 : atHome ? 0.35 : 0;
-    effects.update(rig.camera);
+    lights.update(models[shown].root, rig.mode === 'cab' && !show, hasArm(shown));
+    effects.update(rig.camera, lights.shining);
     sound.update(feel.now, params.audio, {
       digger: place(view.excavator), truck: place(view.truck), dozer: place(view.dozer), loader: place(view.loader), roller: place(view.roller), grader: place(view.grader), tanker: place(view.tanker), breaker: place(view.breaker), crane: place(view.crane), wrecker: place(view.wrecker), clank: place(feel.spots.clank), crash: place(feel.spots.crash), active: place(me), cut: place(feel.spots.cut),
       land: place(feel.spots.land), slide: place(feel.spots.slide),
@@ -549,7 +575,7 @@ async function start() {
     bench?.frame(elapsed, simulated - now, updated - simulated, performance.now() - updated, site.terrain.activeCells);
   });
 
-  if (import.meta.env.DEV) Object.assign(window, { __game: { city, site, feel, particles, wind, sound, tuning, rig, renderer, autosave, devices, hammerArm, menu, prefs, get active() { return active; } } });
+  if (import.meta.env.DEV) Object.assign(window, { __game: { city, lights, setTime: changeTime, site, feel, particles, wind, sound, tuning, rig, renderer, autosave, devices, hammerArm, menu, prefs, get active() { return active; } } });
 }
 
 start().catch((err) => {

@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
-import { abs, cameraViewMatrix, color, float, fwidth, max, min, mix, mod, positionWorld, smoothstep, step, texture, vec4 } from 'three/tsl';
+import { abs, cameraViewMatrix, color, float, fwidth, lights, max, min, mix, mod, positionWorld, smoothstep, step, texture, vec4 } from 'three/tsl';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cityPlan, EDGE, verge, type Block } from './cityPlan';
 import { cityDetails } from './cityDetail';
 import { CityDetail } from './cityDetailMesh';
 import { boxes, car, paint, painted, scatter } from './cityParts';
 import { band, facade, plainFacade, type F } from './facade';
-import { SUN } from './sky';
+import { now, SUN } from './daylight';
+import { CityNight } from './cityNight';
 import { seeded, detailTextures } from './textures';
 
 const WALLS = [0xd8c8ab, 0xe6ddcb, 0xc4b193, 0xb7b2a8, 0xcfa987, 0xf0ebe0, 0xa79c8b, 0xddd0b8];
@@ -34,7 +35,7 @@ function buildings(parts: Block[], round: boolean, rich: boolean) {
 
 /** 街道、標線、人行道與街廓地面,全由座標算出 */
 function streets(half: number, parts: Block[]) {
-  const group = new THREE.Group(), m = new THREE.MeshStandardNodeMaterial(), p = positionWorld, first = half + EDGE.road, { sand } = detailTextures();
+  const group = new THREE.Group(), shadows = new THREE.Group(), m = new THREE.MeshStandardNodeMaterial(), p = positionWorld, first = half + EDGE.road, { sand } = detailTextures();
   /** 離最近街道中心多遠;中央那條只存在於工地範圍以外 */
   const nearest = (a: F, other: F): F => {
     const beyond = abs(mod(a.sub(first).add(EDGE.block / 2), EDGE.block).sub(EDGE.block / 2));
@@ -76,9 +77,12 @@ function streets(half: number, parts: Block[]) {
     const shade = new THREE.InstancedMesh(g, dark, list.length);
     list.forEach((b, i) => shade.setMatrixAt(i, at.makeScale(b.w, b.h, b.d).setPosition(b.x, b.y, b.z).premultiply(flat)));
     shade.frustumCulled = false;
-    group.add(shade);
+    shadows.add(shade);
   }
-  return group;
+  group.add(shadows);
+  // 夜裡街道籠罩在路燈的暖光裡;白天沒有這一項
+  const glow = (m.colorNode as THREE.Node<'vec3'>).mul(color(0xffb873)).mul(mix(float(0.12), float(0.3), road)).mul(now.lamps);
+  return { group, shadows, late(on: boolean) { m.emissiveNode = on ? glow : null; m.needsUpdate = true; } };
 }
 
 /** 塔吊的塔身(高 1 公尺為單位會變形,故直接依高度建立) */
@@ -127,17 +131,19 @@ export class City {
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private up = new THREE.Vector3(0, 1, 0); private at = new THREE.Vector3(); private one = new THREE.Vector3(1, 1, 1);
   private time = 0;
   private detail: CityDetail;
-  private near: { mesh: THREE.InstancedMesh; rich: THREE.Material; plain: THREE.Material }[] = [];
+  private walls: { mesh: THREE.InstancedMesh; rich: boolean; round: boolean }[] = [];
+  private skins = new Map<string, THREE.Material>();
+  private streets: ReturnType<typeof streets>; private night: CityNight; private late = false; /** 入夜後照到都市的燈 */ private only: ReturnType<typeof lights> | null = null; private quality: 'high' | 'medium' | 'low' = 'high';
 
   /** still:系統要求減少動態時,車輛與塔吊都靜止 */
   constructor(private half: number, private still = false) {
     const plan = cityPlan(half), random = seeded(5), solid = painted(), yellow = painted(0.6, 0.2), jibShape = jib();
-    this.group.add(streets(half, plan.parts));
+    this.streets = streets(half, plan.parts); this.group.add(this.streets.group);
     for (const rich of [true, false]) for (const round of [false, true]) {
       const mesh = buildings(plan.parts, round, rich);
       if (!mesh.count) continue;
       this.group.add(mesh);
-      if (rich) this.near.push({ mesh, rich: mesh.material as THREE.Material, plain: plainFacade(round) });
+      this.walls.push({ mesh, rich, round }); this.skins.set(`${rich},${round},false`, mesh.material as THREE.Material);
     }
     for (const c of plan.cranes) {
       const tower = new THREE.Mesh(crane(c.h), yellow), top = new THREE.Mesh(jibShape, yellow);
@@ -159,13 +165,36 @@ export class City {
     this.group.add(this.cars);
     this.detail = new CityDetail(cityDetails(plan, half));
     this.group.add(this.detail.group);
+    this.night = new CityNight(plan, lamps, this.route.length); this.group.add(this.night.group);
     this.move();
   }
 
   /** 依畫質增減最近一圈的細節;低畫質連近處的牆面也改用簡單版 */
   level(quality: 'high' | 'medium' | 'low') {
     this.detail.level(quality);
-    for (const n of this.near) n.mesh.material = quality === 'low' ? n.plain : n.rich;
+    this.quality = quality; this.dress();
+  }
+  /** 依畫質與時段選牆面;沒用到的不會建立 */
+  private dress() {
+    for (const { mesh, rich, round } of this.walls) {
+      const full = rich && this.quality !== 'low', key = `${full},${round},${this.late}`;
+      let skin = this.skins.get(key);
+      if (!skin) this.skins.set(key, (skin = full ? facade(round, this.late) : plainFacade(round, this.late)));
+      // 入夜後才改畫質時,新建的牆面同樣只受主光照射
+      const m = skin as THREE.NodeMaterial; if (m.lightsNode !== this.only) { m.lightsNode = this.only; m.needsUpdate = true; }
+      mesh.material = skin;
+    }
+  }
+  /** 入夜時亮起窗戶、招牌、路燈與車燈。都市只受主光照射,不必計算工地裡的燈 */
+  setTime(late: boolean, sun: THREE.Light) {
+    this.streets.shadows.visible = !late; this.streets.late(late); this.detail.setTime(late); this.night.group.visible = late;
+    const only = this.only = late ? lights([sun]) : null;
+    this.late = late; this.dress();
+    this.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh) || o.material instanceof THREE.MeshBasicMaterial || o.material instanceof THREE.MeshBasicNodeMaterial) return;
+      const m = o.material as THREE.NodeMaterial; if (m.lightsNode === only) return; m.lightsNode = only; m.needsUpdate = true;
+    });
+    this.move();
   }
 
   private move() {
@@ -178,16 +207,16 @@ export class City {
       if (d > side) { a = (d - side) / bend; x = r - bend + Math.cos(a) * bend; z = side / 2 + Math.sin(a) * bend; }
       const turn = -quarter * (Math.PI / 2), c = Math.cos(turn), s = Math.sin(turn);
       this.m.compose(this.at.set(c * x + s * z, 0, c * z - s * x), this.q.setFromAxisAngle(this.up, turn - a + (way > 0 ? 0 : Math.PI)), this.one);
-      this.cars.setMatrixAt(i, this.m);
+      this.cars.setMatrixAt(i, this.m); if (this.late) this.night.car(i, this.m);
     });
-    this.cars.instanceMatrix.needsUpdate = true;
+    this.cars.instanceMatrix.needsUpdate = true; if (this.late) this.night.moved();
   }
 
   update(dt: number) {
     if (this.still) return;
     this.time += dt;
     this.move();
-    this.detail.walk(this.time);
+    this.detail.walk(this.time); if (this.late) this.night.blink(this.time);
     for (const j of this.jibs) j.mesh.rotation.y = j.dir + Math.sin(this.time * 0.035 + j.phase) * 0.9;
   }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, float, mix, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
 import type { Params } from '../config/params';
+import { now } from './daylight';
 import { detailTextures, streakTexture } from './textures';
 
 /** 噴嘴:左右位置、水扇朝向(0 為正後方,+ 往左)、水扇半角、水速(公尺/秒) */
@@ -37,7 +38,7 @@ export class SprayMesh {
     const strand = texture(streakTexture(), vec2(run.mul(0.35), wide.mul(1.3))).r, drops = texture(detailTextures().sand, vec2(wide.mul(1.1), run.mul(0.7))).b;
     const body = mix(strand.mul(0.6).add(0.32), smoothstep(0.3, 0.62, drops).mul(strand.mul(0.8).add(0.35)), smoothstep(0.15, 0.95, s.y));
     const side = smoothstep(0, 0.18, s.x).mul(smoothstep(1, 0.82, s.x));
-    m.colorNode = vec3(0.86, 0.91, 0.95);
+    m.colorNode = vec3(0.86, 0.91, 0.95).mul(now.tint.mul(1.6).min(1));
     m.opacityNode = body.mul(side).mul(mix(float(0.9), float(0.75), s.y)).mul(smoothstep(0, 0.35, flow)).mul(smoothstep(1, 0.9, s.y)).clamp(0, 1);
     this.mesh = new THREE.Mesh(g, m);
     this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; this.mesh.visible = false;

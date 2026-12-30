@@ -2,6 +2,8 @@ import * as THREE from 'three/webgpu';
 import { cameraFar, cameraNear, instancedDynamicBufferAttribute, linearDepth, texture, viewportLinearDepth } from 'three/tsl';
 import type { Grain, Particles } from '../feel/particles';
 import { lump, soilColor } from './parts';
+import { now } from './daylight';
+import { reach } from './workLights';
 import { seeded } from './textures';
 
 /** 邊緣不規則的塵團:許多小柔邊圓疊在一起,邊界淡到完全透明 */
@@ -53,7 +55,15 @@ export class ParticleMesh {
   /** 進場前先各顯示一個看不見的,讓著色器提早編譯,第一次揚塵時才不會停頓 */
   warm() { for (const mesh of [this.dust, this.crumbs]) { mesh.count = 1; mesh.setMatrixAt(0, this.m.makeScale(0, 0, 0)); } }
 
-  update(camera: THREE.Camera) {
+  /** 塵團不受場景光照,夜裡逐顆算出它在燈光裡有多亮 */
+  private shade(d: Grain, lights: readonly THREE.SpotLight[]) {
+    const t = now.tint.value; let k = 0; for (const s of lights) k += reach(s, d.x, d.y, d.z);
+    k = Math.min(1.1, k * 0.16); this.c.setRGB(this.c.r * (t.x + k), this.c.g * (t.y + k * 0.9), this.c.b * (t.z + k * 0.75));
+    return this.c;
+  }
+
+  /** lights 為夜裡亮著的工作燈;白天為 null */
+  update(camera: THREE.Camera, lights: readonly THREE.SpotLight[] | null = null) {
     const { dust, haze, crumbs } = this.p;
     const put = (d: Grain, i: number, grow: number, wide: number) => {
       const t = d.age / d.life, size = d.size * (1 + grow * t), dist = this.at.set(d.x, d.y, d.z).distanceTo(camera.position);
@@ -63,6 +73,7 @@ export class ParticleMesh {
       const near = 1.5 + d.size * 0.6, fade = wide > 1 ? Math.sin(Math.PI * t) : Math.min(1, t * 10) * (1 - t) ** 1.5;
       this.look.setXY(i, d.alpha * fade * Math.min(1, Math.max(0, (dist - near) / (2 + d.size))), 1 / Math.max(0.8, d.size * 0.35));
       this.dust.setColorAt(i, d.water ? MIST : soilColor(d.mix, this.c).lerp(PALE, d.pale).multiplyScalar(0.86 + 0.28 * Math.min(0.5, d.pale)));
+      if (lights) { if (d.water) this.c.copy(MIST); this.dust.setColorAt(i, this.shade(d, lights)); }
     };
     dust.forEach((d, i) => put(d, i, 1.5, 1));
     haze.forEach((d, i) => put(d, dust.length + i, 0.7, 2.1));

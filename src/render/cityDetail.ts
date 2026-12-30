@@ -1,5 +1,5 @@
 import { EDGE, GRID, street, verge, type Plan } from './cityPlan';
-import { SUN } from './sky';
+import { SUN } from './daylight';
 import { seeded } from './textures';
 
 /** 一種構件會放在很多位置;box 為單位方塊,靠縮放做出女兒牆、窗台、遮陽板、欄杆等 */

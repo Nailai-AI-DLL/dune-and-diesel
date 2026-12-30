@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, dot, float, length, max, min, mix, normalize, positionWorld, smoothstep, texture, uniform, vec2, vec3 } from 'three/tsl';
-import { SUN } from './sky';
+import { now } from './daylight';
 import { detailTextures, streakTexture } from './textures';
 
 /** 玻璃髒污程度:0 乾淨、1 預設 */
@@ -51,10 +51,10 @@ export function dirtyGlass(rows: readonly [P3, P3][], o: { wipers?: readonly [nu
     // 被另一支雨刷掃過的地方不會留積塵
     film = film.add(ridge.mul(float(1).sub(swept)).mul(0.5).mul(fine.add(0.4)));
   }
-  const look = normalize(positionWorld.sub(cameraPosition)), glow = max(dot(look, vec3(SUN.x, SUN.y, SUN.z)), 0).pow(5);
+  const look = normalize(positionWorld.sub(cameraPosition)), glow = max(dot(look, now.glowAt), 0).pow(5);
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
   const dirt = max(film.mul(glow.mul(1.3).add(1)).add(crust.mul(0.62)), splash).mul(grime).mul(o.heavy ?? 1);
-  m.colorNode = mix(vec3(0.33, 0.25, 0.155), vec3(0.95, 0.76, 0.5), glow.mul(0.8).add(film.mul(0.5)).clamp(0, 1)).mul(mix(float(1), float(0.55), splash.mul(1.6).clamp(0, 1)));
+  m.colorNode = mix(vec3(0.33, 0.25, 0.155), vec3(0.95, 0.76, 0.5), glow.mul(0.8).add(film.mul(0.5)).clamp(0, 1)).mul(mix(float(1), float(0.55), splash.mul(1.6).clamp(0, 1))).mul(now.tint);
   m.opacityNode = dirt.add(0.025).clamp(0, 0.88);
   const mesh = new THREE.Mesh(g, m);
   // 在塵土粒子之後畫,塵土才會隔在玻璃外

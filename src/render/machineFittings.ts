@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { finish } from './machinePaint';
 import { block, Kit, pipe, rod, slab, soften, tidy, turned } from './machineParts';
 import { mat, setBeam } from './parts';
+import { LAMP } from './workLights';
 
 /** 各部位的表面。同一種顏色依髒污程度分開,高處乾淨、低處沾泥。 */
 const PAINT = 0xcf9b33;
@@ -21,7 +22,7 @@ const common = () => {
     pin: finish({ color: 0x8b8a86, roughness: 0.4, metalness: 0.7, wear: 0.3, dust: 0.3 }),
     shoe: finish({ color: 0x57524b, roughness: 0.6, metalness: 0.5, bare: 0xaaa59b, wear: 0.95, dust: 0.75, mud: [0.02, -0.02], repeated: true }),
     chrome: mat(0xd8dde2, 0.16, 0.95),
-    lamp: new THREE.MeshStandardMaterial({ color: 0xcfcabb, roughness: 0.15, emissive: 0xfff1cf, emissiveIntensity: 0.25 }),
+    lamp: new THREE.MeshStandardMaterial({ color: 0xcfcabb, roughness: 0.15, emissive: 0xfff1cf, emissiveIntensity: 0.25, name: LAMP }),
     red: mat(0x9c2a20, 0.3, 0), amber: mat(0xd9811c, 0.3, 0),
     glass: new THREE.MeshStandardMaterial({ color: 0x86a0a8, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.3, depthWrite: false }),
     tyre: finish({ color: 0x232426, roughness: 0.92, dust: 0.75, wear: 0, even: true }),

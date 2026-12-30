@@ -66,7 +66,12 @@ export function siteEdge(half: number) {
       props.push(mesh); sides.push({ mesh, x, z });
     }
   };
-  along4(office, solid, [{ x: -24, z: line, dir: Math.PI }, { x: -35, z: line, dir: Math.PI }, { x: line, z: 12, dir: -Math.PI / 2 }, { x: -line, z: -20, dir: Math.PI / 2 }, { x: 8, z: -line }]);
+  const offices = [{ x: -24, z: line, dir: Math.PI }, { x: -35, z: line, dir: Math.PI }, { x: line, z: 12, dir: -Math.PI / 2 }, { x: -line, z: -20, dir: Math.PI / 2 }, { x: 8, z: -line }];
+  along4(office, solid, offices);
+  // 夜裡辦公室有幾扇窗亮著;跟著所在那一側一起隱藏
+  const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffc987).multiplyScalar(0.9) }), before = props.length;
+  along4(mergeGeometries([[-0.4, 0], [1.6, 0], [1.6, 2.8]].map(([x, y]) => new THREE.PlaneGeometry(1.15, 0.85).translate(x, y + 1.6, 1.245))), lit, offices);
+  const windows = props.splice(before); let night = false;
 
   // 建材堆:鋼管、棧板
   const pipes: THREE.BufferGeometry[] = [];
@@ -77,6 +82,8 @@ export function siteEdge(half: number) {
   const mast = scatter(mergeGeometries([boxes(1.1, 0.7, 1.6, 0, 0.45, 0, 0xd9a22b), boxes(0.14, 9, 0.14, 0, 4.8, 0, 0x8d8c88), boxes(2.2, 0.1, 0.1, 0, 9.2, 0, 0x8d8c88), ...[-0.85, -0.28, 0.28, 0.85].map((x) => boxes(0.42, 0.36, 0.2, x, 9.4, 0.1, 0xe9e6dc))]), solid,
     [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => ({ x: x * line, z: z * line, dir: Math.atan2(-x, -z) })));
   for (const mesh of [barrier, mast, ...props]) { mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); }
-  const update = (camera: THREE.Camera) => { for (const s of sides) s.mesh.visible = camera.position.x * s.x + camera.position.z * s.z < half + 1; };
-  return { group, update };
+  const update = (camera: THREE.Camera) => { for (const s of sides) s.mesh.visible = camera.position.x * s.x + camera.position.z * s.z < half + 1 && (night || !windows.includes(s.mesh as THREE.InstancedMesh)); };
+  const setTime = (late: boolean) => { night = late; for (const w of windows) w.visible = late; };
+  group.add(...windows); setTime(false);
+  return { group, update, setTime };
 }

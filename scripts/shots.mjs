@@ -10,7 +10,7 @@ if (!out) throw new Error('請指定輸出資料夾');
 const chrome = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 同一專案只能開一個開發伺服器:已在執行就直接沿用,沒有才自己啟動
-const WEB = Number(process.env.WEB ?? 5199), CDP = 9334;
+const WEB = Number(process.env.WEB ?? 5199), CDP = Number(process.env.CDP ?? 9334);
 const alive = () => fetch(`http://localhost:${WEB}/`).then((r) => r.ok).catch(() => false);
 /** 鏡頭:水平角、俯角、距離(公尺) */
 const look = (yaw, pitch, distance) => `Object.assign(g.rig,{yaw:${yaw},pitch:${pitch},distance:${distance}});`;
@@ -110,6 +110,11 @@ Object.assign(CLOSE, {
   soilFull: scoopful(1, 1), soilHalf: scoopful(0.45, 1), soilLow: scoopful(0.15, 1), soilSand: scoopful(1, 0), soilStone: scoopful(1, 2), soilTip: scoopful(0.7, 1, 0.7), soilCurl: scoopful(0.7, 1, -0.6),
   soilLoader: `Object.assign(g.site.loader,{arm:.1,tilt:.6,load:2,mix:1});` + near('loader', [2.2, 3.4, 5.6], [0, 1.2, 2.9]), soilTruckLow: `Object.assign(g.site.truck,{x:7.5,load:2,mix:1,bed:0});` + near('truck', [4, 5.2, -5], [0, 2, -1.2]), soilTruckUp: `Object.assign(g.site.truck,{x:7.5,load:6,mix:1,bed:.45});` + near('truck', [4, 5.6, -7], [0, 2, -2.2]), soilTruck: `Object.assign(g.site.truck,{x:7.5,load:6,mix:1});` + near('truck', [4, 5.2, -5], [0, 2, -1.2]),
 });
+// 夜間工作燈:ntTruck 等,換到那一台再從側前方看;配合查詢字串 time=night
+for (const v of ['excavator', 'truck', 'dozer', 'loader', 'roller', 'grader', 'tanker', 'breaker', 'crane', 'wrecker']) CLOSE[`nt${v[0].toUpperCase()}${v.slice(1)}`] = `g.menu.host.play('${v}');delete g.rig.update;` + look(2.2, 0.35, 15);
+// 白天換到夜晚再換回來,應與一開始就是白天相同;backNight 為從白天換成夜晚
+CLOSE.backDay = `const m=[];for(const t of ['night','dusk','day']){const a=performance.now();await g.setTime(t);m.push(Math.round(performance.now()-a))}console.warn('換時段毫秒 '+m);` + look(0.6, 0.6, 40);
+CLOSE.backNight = `await g.setTime('night');` + look(0.6, 0.6, 40);
 for (const name of only.split(',')) if (CLOSE[name]) VIEWS[name] = CLOSE[name];
 // 最吃力的情況:不停整車卸土又起大風;會印出流暢度。只在指名 heavy 時執行
 if (only.split(',').includes('heavy')) VIEWS.heavy = `if(g.wind){g.wind.update=()=>{};g.wind.gust=1;g.wind.speed=3}g.rig.update=()=>{const t=g.site.truck,r=g.rig;r.camera.position.set(t.x+4,t.y+2.2,t.z-8);r.camera.lookAt(t.x,t.y+1,t.z-3.5)};const t=g.site.truck,e=g.site.excavator;window.__f=[];let l=performance.now();(function f(){const n=performance.now();__f.push(n-l);l=n;requestAnimationFrame(f)})();setInterval(()=>{if(t.load<.5)t.load=10;t.bed=.8;e.load=1;e.bucket=-.4},50);`;
@@ -119,7 +124,7 @@ let child;
 try {
   for (let i = 0; i < 50 && !await alive(); i++) await sleep(200);
   child = spawn(chrome, ['--headless=new', `--remote-debugging-port=${CDP}`, `--user-data-dir=${dir}`, '--no-first-run', '--window-size=1600,1000', `--force-device-scale-factor=${process.env.DPR ?? 1}`,
-    '--use-angle=metal', '--enable-unsafe-webgpu', '--mute-audio', `http://localhost:${WEB}/?play&${query}`], { stdio: 'ignore' });
+    '--use-angle=metal', '--enable-unsafe-webgpu', '--mute-audio', ...(process.env.STILL ? ['--force-prefers-reduced-motion'] : []), `http://localhost:${WEB}/?play&${query}`], { stdio: 'ignore' });
   let page;
   for (let i = 0; i < 50 && !page; i++) {
     await sleep(200);
@@ -136,7 +141,7 @@ try {
     else if (m.method === 'Runtime.exceptionThrown') console.error('頁面錯誤', m.params.exceptionDetails.exception?.description);
     else if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) console.error('主控台', m.params.args.map((a) => a.value ?? a.description).join(' ').slice(0, 1500));
   });
-  const call = (method, params = {}) => new Promise((resolve, reject) => { waiting.set(++id, resolve); setTimeout(() => reject(new Error(`${method} 逾時`)), 15000).unref(); ws.send(JSON.stringify({ id, method, params })); });
+  const call = (method, params = {}) => new Promise((resolve, reject) => { waiting.set(++id, resolve); setTimeout(() => reject(new Error(`${method} 逾時`)), 60000).unref(); ws.send(JSON.stringify({ id, method, params })); });
   await call('Runtime.enable');
   const run = async (expression) => {
     const r = await call('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -149,7 +154,7 @@ try {
   mkdirSync(out, { recursive: true });
   for (const [name, js] of Object.entries(VIEWS)) {
     if (only && !only.split(',').includes(name)) continue;
-    await run(`{const g=window.__game;${js}} 0`);
+    await run(`(async()=>{const g=window.__game;${js}})()`);
     await sleep({ drive: 2500, pour: 900, tip: 1300, wind: 4500, heavy: 6000 }[name] ?? 700);
     if (name === 'heavy') console.log('平均 fps', await run(`{const f=__f.slice(60);Math.round(10000*f.length/f.reduce((a,b)=>a+b))/10}`));
     // WebGPU 頁面用 Page.captureScreenshot 會卡住,改在畫完的當下直接讀畫布

@@ -1,8 +1,9 @@
 import * as THREE from 'three/webgpu';
-import { attribute, smoothstep, texture, uv } from 'three/tsl';
+import { attribute, smoothstep, texture, uv, vec3 } from 'three/tsl';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { KINDS, type Details, type Item, type Kind, type Walker } from './cityDetail';
 import { boxes, car, paint, painted } from './cityParts';
+import { now } from './daylight';
 import { seeded } from './textures';
 
 const flat = (g: THREE.BufferGeometry) => (g.index ? g.toNonIndexed() : g);
@@ -95,13 +96,15 @@ const person = () => merge([paint(new THREE.CylinderGeometry(0.15, 0.24, 1.05, 8
 export class CityDetail {
   readonly group = new THREE.Group();
   private fine: THREE.Object3D[] = [];
+  /** 陽光造成的影子,入夜後不畫 */ private sunny = new THREE.Group(); private glowing: { m: THREE.MeshStandardNodeMaterial; glow: THREE.Node<'vec3'> }[] = [];
   private people: THREE.InstancedMesh;
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private at = new THREE.Vector3(); private size = new THREE.Vector3();
 
   constructor(private details: Details) {
     const { items, shades, pools, walkers } = details, plain = painted(0.8, 0.02), leaf = painted(0.85, 0), glossy = painted(0.35, 0.3), art = atlas();
     plain.side = THREE.DoubleSide;
-    const add = (o: THREE.Object3D, fine: boolean) => { this.group.add(o); if (fine) this.fine.push(o); };
+    this.group.add(this.sunny);
+    const add = (o: THREE.Object3D, fine: boolean, to = this.group) => { to.add(o); if (fine) this.fine.push(o); };
     for (const kind of KINDS) for (const fine of [false, true]) {
       const list = items.filter((i) => i.kind === kind && i.fine === fine);
       if (!list.length) continue;
@@ -113,14 +116,14 @@ export class CityDetail {
     for (const fine of [false, true]) {
       const list = shades.filter((s) => s.fine === fine), shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), dark, list.length);
       list.forEach(({ o, a, b }, i) => shade.setMatrixAt(i, this.m.set(a[0], b[0], 0, o[0], a[1], b[1], 1, o[1], a[2], b[2], 0, o[2], 0, 0, 0, 1)));
-      shade.frustumCulled = false; add(shade, fine);
+      shade.frustumCulled = false; add(shade, fine, this.sunny);
     }
     const soft = new THREE.MeshBasicNodeMaterial({ color: 0x1c1710, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12, fog: false });
     soft.opacityNode = smoothstep(0.36, 0.5, uv().sub(0.5).length()).oneMinus().mul(0.42);
     for (const fine of [false, true]) {
       const list = pools.filter((p) => p.fine === fine), pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), soft, list.length);
       list.forEach((p, i) => pool.setMatrixAt(i, this.m.compose(this.at.set(p.x, 0.04, p.z), this.q.setFromAxisAngle(up, p.dir), this.size.set(p.rx, 1, p.rz))));
-      pool.frustumCulled = false; add(pool, fine);
+      pool.frustumCulled = false; add(pool, fine, this.sunny);
     }
     this.people = new THREE.InstancedMesh(person(), painted(0.9, 0), walkers.length);
     const c = new THREE.Color(); walkers.forEach((w, i) => this.people.setColorAt(i, c.set(w.tint)));
@@ -135,8 +138,11 @@ export class CityDetail {
     g.setAttribute('cell', new THREE.InstancedBufferAttribute(cell, 4));
     const m = new THREE.MeshStandardNodeMaterial({ roughness: shop ? 0.3 : 0.6, metalness: shop ? 0.15 : 0 }), pick = attribute<'vec4'>('cell', 'vec4');
     m.colorNode = texture(art, uv().mul(pick.xy).add(pick.zw));
+    this.glowing.push({ m, glow: (m.colorNode as THREE.Node<'vec4'>).rgb.mul(shop ? vec3(2.6, 2.1, 1.5) : vec3(1.3)).mul(now.lamps) });
     return many(g, m, list);
   }
+  /** 入夜時櫥窗與招牌亮燈 */
+  setTime(late: boolean) { this.sunny.visible = !late; for (const { m, glow } of this.glowing) { m.emissiveNode = late ? glow : null; m.needsUpdate = true; } }
 
   /** 高畫質全部顯示,中畫質省略細小構件與行人,低畫質整組不畫 */
   level(quality: 'high' | 'medium' | 'low') {
